@@ -1130,7 +1130,7 @@ function tour() {
   const r = S.me.role, phone = matchMedia("(max-width: 1080px)").matches, Q = q => document.querySelector(q);
   // the menu item for a page: in the side menu on laptops; on phones the bottom bar, or More when it isn't there
   const nav = v => () => phone ? Q(`.dock [data-view="${v}"]`) || Q(".top [data-menu]") : Q(`.side .nav[data-view="${v}"]`);
-  const more = v => phone && !Q(`.dock [data-view="${v}"]`) ? " Tap More to find it." : "";
+  const more = v => phone && !Q(`.dock [data-view="${v}"]`) ? " Tap the menu at the top left to find it." : "";
   const steps = [[null, "dashboard", 1, "Welcome to FCC Attendance", `A quick look around. See it again any time from Help.`],
     [() => phone ? Q(".top [data-menu]") : Q(".side .ngrp-h") || Q(".side .nav"), "menu", 1, "Menu", r === "pastor" || r === "bishop" ? "Every page is here." : "Every page is here, in groups. Tap a group to open it."],
     ...(r === "bishop" ? [[nav("overview"), "overview", 1, "All churches", "Every church's numbers in one place. Tap a church for its own dashboard, or a day in the calendar to look back."],
@@ -1444,10 +1444,11 @@ function applyLook(v = look()) {
   else ["--accent", "--accent-ink", "--accent-soft"].forEach(k => d.style.removeProperty(k));
   d.dataset.text = v.text; d.classList.toggle("calm", !!v.motion); d.classList.toggle("strong", !!v.contrast); d.classList.toggle("muted", !!v.muted);
   // the home-screen icon: the phone reads this when the app is added to the home screen (full screen, or in the browser)
-  const man = document.querySelector('link[rel="manifest"]'); if (man) man.href = v.home === "app" ? "/app/manifest-app.webmanifest" : "/app/manifest.webmanifest";
+  const full = v.home !== "browser";  // full screen unless someone picked "In the browser" in Settings
+  const man = document.querySelector('link[rel="manifest"]'); if (man) man.href = full ? "/app/manifest-app.webmanifest" : "/app/manifest.webmanifest";
   let cap = document.querySelector('meta[name="apple-mobile-web-app-capable"]');
-  if (v.home === "app" && !cap) { cap = Object.assign(document.createElement("meta"), {name: "apple-mobile-web-app-capable", content: "yes"}); document.head.append(cap); }
-  else if (v.home !== "app") cap?.remove();
+  if (full && !cap) { cap = Object.assign(document.createElement("meta"), {name: "apple-mobile-web-app-capable", content: "yes"}); document.head.append(cap); }
+  else if (!full) cap?.remove();
 }
 sysDark.addEventListener?.("change", () => { if (S.me && look().theme === "system") applyLook(); });
 function setMode(mode, remember) {
@@ -1474,7 +1475,7 @@ function render() {
   // pages someone turned off in Settings → Pages you see: left out of their menu and bottom bar (the first page always stays)
   const hid = new Set(look().hide || []), menuGroups = groups.map(([h, items]) => [h, items.filter(([k]) => !hid.has(k) || k === allowed[0])]).filter(g => g[1].length);
   const dock = [...menuGroups.flatMap(g => g[1]).filter(x => ["mine", "dashboard", "overview", "checkin", "followup", "visits", "people", "help"].includes(x[0])).slice(0, 3),
-    allowed.includes("community") ? ["community", "Alerts"] : ["search", "Search"], ["more", "More"]].map(([k, t]) => [k, short[k] || t]);
+    allowed.includes("community") ? ["community", "Alerts"] : ["search", "Search"]].map(([k, t]) => [k, short[k] || t]);
   const go = to => {  // a page opens straight away from what's already loaded; the latest is fetched behind it, and only if
     // something changed is the page redrawn, in place (same scroll, and not while a box is open or someone is typing)
     const me = S.goTok = (S.goTok || 0) + 1; S.view = to; render();
@@ -6478,7 +6479,7 @@ function settings(box) {
       ${flip("set-motion", "Reduce motion", "Turns off sliding and fading.", v.motion)}</div>
     <div class="card set-card"><div class="card-head"><h2>Home-screen icon</h2></div>
       ${row("Opens", "Full screen looks like an app. Takes effect when you add it to your home screen again.",
-        `<div class="seg" role="group" aria-label="Home-screen icon opens">${[["", "In the browser"], ["app", "Full screen"]].map(([k, t]) => `<button type="button" data-home-pick="${k}" aria-pressed="${(v.home || "") === k}">${t}</button>`).join("")}</div>`)}</div>
+        `<div class="seg" role="group" aria-label="Home-screen icon opens">${[["app", "Full screen"], ["browser", "In the browser"]].map(([k, t]) => `<button type="button" data-home-pick="${k}" aria-pressed="${(v.home === "browser" ? "browser" : "app") === k}">${t}</button>`).join("")}</div>`)}</div>
     <div class="card set-card"><div class="card-head"><h2>Menu and start page</h2></div>
       ${row("Start page", "The page you land on when you open the app.", `<select class="in" id="set-start" aria-label="Start page"><option value="">Default</option>${starts.map(([k, t]) =>
         `<option value="${k}" ${v.start === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`)}
