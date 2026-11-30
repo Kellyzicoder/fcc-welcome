@@ -1695,7 +1695,15 @@ function greeting() {
   const part = S.greet || (h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening");
   return `${part}${name ? `, ${esc(name)}` : ""}`;
 }
-const head = (title, sub, buttons = "") => `<div class="head">${ICON[S.view] ? `<span class="hico" style="--wc:var(--h${NAVHUE[S.view] || 1});--wb:var(--h${NAVHUE[S.view] || 1}b)">${svg(S.view)}</span>` : ""}<div><h1>${["dashboard", "mine"].includes(S.view) ? greeting() : title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><span class="gap" style="flex:1"></span>${buttons}</div>`;
+const head = (title, sub, buttons = "") => `<div class="head">${ICON[S.view] ? `<span class="hico" style="--wc:var(--h${NAVHUE[S.view] || 1});--wb:var(--h${NAVHUE[S.view] || 1}b)">${svg(S.view)}</span>` : ""}<div><h1>${["dashboard", "mine"].includes(S.view) ? greeting() : title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><span class="gap" style="flex:1"></span>${buttons ? headActs(buttons) : ""}</div>`;
+// The heading's buttons. On a phone, a page with a main button and others shows the main one and a ⋯ button; ⋯ shows the rest under it.
+const headActs = b => { const n = (b.match(/class="pill-btn/g) || []).length, more = n >= 2 && /class="pill-btn primary/.test(b);
+  return `<div class="head-acts ${more ? "has-more" : ""}">${b}${more ? `<button type="button" class="icon-btn head-more" aria-expanded="false" aria-label="More actions" title="More">${svg("more")}</button>` : ""}</div>`; };
+document.addEventListener("click", e => { const m = e.target.closest(".head-more");
+  document.querySelectorAll(".head-acts.open").forEach(x => { if (!m || !x.contains(m)) { x.classList.remove("open"); x.querySelector(".head-more")?.setAttribute("aria-expanded", "false"); } });
+  if (m) { const box = m.closest(".head-acts"), on = !box.classList.contains("open"); box.classList.toggle("open", on); m.setAttribute("aria-expanded", String(on)); }
+  else if (e.target.closest(".head-acts.open .pill-btn")) { const box = e.target.closest(".head-acts"); box.classList.remove("open"); }
+});
 const FLAG_WHY = {red: `Red: missed ${RED_AT} or more services in a row. Give them a call.`, yellow: `Amber: missed ${YELLOW_AT}–${RED_AT - 1} services in a row. A quick check-in.`,
   blue: "Missed this service, but not enough in a row to worry yet.", ok: "Coming regularly."};
 const badge = f => `<span class="badge ${f}" title="${esc(FLAG_WHY[f] || "")}">${FLAG[f]}</span>`;
@@ -2498,7 +2506,7 @@ function checkin(el) {
             <datalist id="svc-list">${[...new Set(["Sunday Service", "Midweek Service", "Prayer Meeting", "Special Service", ...Object.values(S.names)])].map(n => `<option value="${esc(n)}">`).join("")}</datalist></div></div>
           <div id="ci-parts"></div></div></details>
       <span class="gap"></span>
-      <div class="ci-sum" aria-live="polite"><b id="n-in">0</b> here · <span id="n-ad">0</span> adults · <span id="n-kid">0</span> kids · <b id="n-not">0</b> not yet</div></div>
+      <div class="ci-sum" aria-live="polite"><b id="n-in">0</b><span class="ci-of"> of <span id="n-all">0</span></span> here<span class="ci-more"> · <span id="n-ad">0</span> adults · <span id="n-kid">0</span> kids · <b id="n-not">0</b> not yet</span></div></div>
     <label class="find-bar ci-find">${svg("search")}<input id="q" type="search" placeholder="Find a name, phone or team" value="${esc(S.q)}" aria-label="Find a name, phone or team" autocomplete="off"></label>
     <div id="ci-only"></div>
     <div class="rpills ci-teams" id="ci-teams" aria-label="Teams" hidden></div>
@@ -2606,10 +2614,11 @@ function checkin(el) {
   };
   const teams = {};  // each role in this church with how many people have it
   for (const m of mine) for (const r of new Set(rolesOf(m).map(norm))) (teams[r] ??= {label: rolesOf(m).find(x => norm(x) === r), n: 0}).n++;
-  if (S.ciRole && !teams[S.ciRole]) S.ciRole = "";
+  const phone = matchMedia("(max-width: 640px)").matches;  // no team pills on a phone: search by team name instead
+  if (S.ciRole && (!teams[S.ciRole] || phone)) S.ciRole = "";
   // team pills, each in its own colour (the same colour every time, from the team's name)
   const teamKeys = Object.keys(teams).sort(), teamBox = el.querySelector("#ci-teams");
-  teamBox.hidden = !teamKeys.length;
+  teamBox.hidden = !teamKeys.length || phone;
   // Everyone, then the five biggest teams (plus the one picked); "+ more" shows the rest
   const drawTeams = () => {
     const big = [...teamKeys].sort((a, b) => teams[b].n - teams[a].n || a.localeCompare(b)).slice(0, 5);
@@ -2680,6 +2689,7 @@ function checkin(el) {
     const ids = mine.filter(m => here[m.id]), kids = ids.filter(isKid).length;
     el.querySelector("#n-in").textContent = ids.length; el.querySelector("#n-ad").textContent = ids.length - kids;
     el.querySelector("#n-kid").textContent = kids; el.querySelector("#n-not").textContent = mine.length - ids.length;
+    el.querySelector("#n-all").textContent = mine.length; el.querySelector(".ci-sum").title = `${ids.length - kids} adults · ${kids} kids · ${mine.length - ids.length} not yet`;
   };
   const pull = async () => {
     const n = curPart(), day0 = S.date;
@@ -2928,7 +2938,7 @@ function checkin(el) {
       <div class="card-head"><h2>Add someone new</h2><span class="gap"></span><button type="button" class="icon-btn" data-x aria-label="Close">${svg("close")}</button></div>
       <div class="fields">${[["a-name", "Full name"], ["a-phone", "Phone (optional)"], ["a-type", "Attendance Type"], ["a-age", "Age group"], ["a-gender", "Gender"]].map(([id, t]) =>
         `<div><label class="f" for="n-${id}">${t}</label>${copy(id)}</div>`).join("")}</div>
-      <div class="modal-foot"><button class="pill-btn primary">Add &amp; check in</button><button class="pill-btn" data-only>Add only</button><button type="button" class="pill-btn" data-x>Cancel</button></div></form>`;
+      <div class="modal-foot ci-new-foot"><button class="pill-btn primary">Add &amp; check in</button><button class="pill-btn" data-only>Add only</button></div></form>`;
     document.body.append(d);
     const close = () => { d.remove(); document.removeEventListener("keydown", key); }, key = e => { if (e.key === "Escape") close(); };
     d.onclick = e => { if (e.target === d || e.target.closest("[data-x]")) close(); };
@@ -2999,21 +3009,21 @@ function followup(el) {
   const heroBig = {red: `${n} ${ppl} ${n === 1 ? "needs" : "need"} a call`, yellow: `${n} to check in on`, once: `${n} missed this one`, need: `${n} ${ppl} to follow up`, came: `${n} came`, visited: `${n} visited`}[S.filter] || `${n} ${ppl}`;
   const when = day ? new Date(day + "T12:00:00").toLocaleDateString("en-NZ", {day: "numeric", month: "long"}) : "";
   el.innerHTML = head("Follow-up", had ? `After ${esc(S.names[day] || svcName(day))} · ${esc(when)}` : esc(S.church),
-    `<button class="pill-btn" id="dl">Download list</button>`) + `
+    `<button class="pill-btn" id="fu-copy">Copy list</button>`) + `
     <div class="fu-bar">
       <div class="seg ci-seg fu-tabs fu-wide" role="group" aria-label="Show">${MAIN.map(k => `<button type="button" data-f="${k}" aria-pressed="${S.filter === k}" ${k === "red" ? `title="Missed ${RED_AT} or more in a row"` : k === "yellow" ? `title="Missed ${YELLOW_AT}–${RED_AT - 1} in a row"` : ""}>${tabs[k]}${had && k !== "all" ? ` · ${cnt(k)}` : ""}</button>`).join("")}
         <span class="fu-more-wrap"><button type="button" id="fu-more" aria-pressed="${MORE.includes(S.filter)}" aria-haspopup="menu" aria-expanded="false">${MORE.includes(S.filter) ? `${tabs[S.filter]}${had ? ` · ${cnt(S.filter)}` : ""}` : "More"} ${svg("caret")}</button>
           <div class="w-pop fu-pop" role="menu" hidden>${MORE.map(k => `<button type="button" role="menuitem" class="${S.filter === k ? "on" : ""}" data-f="${k}">${tabs[k]}${had ? ` <span class="muted">${cnt(k)}</span>` : ""}</button>`).join("")}</div></span></div>
       <span class="gap"></span>${had && day !== p0.last ? `<button class="link" id="fu-latest" style="margin:0">Back to the latest service</button>` : ""}
-      <input class="in" id="fu-day" type="date" value="${day || today()}" max="${today()}" aria-label="Service date"></div>
-    <div class="fu-narrow fu-swipe" role="group" aria-label="Show">${[...MAIN, ...MORE].map(k => `<button type="button" class="chip ${S.filter === k ? "on" : ""}" data-f="${k}">${tabs[k]}${had ? ` <span class="chip-n">${cnt(k)}</span>` : ""}</button>`).join("")}</div>
+      <input class="in" id="fu-day" type="date" value="${day || today()}" max="${today()}" aria-label="Service date">
+      <label class="fu-pick fu-narrow"><span class="ci-sr">Show</span><select id="fu-sel">${[...MAIN, ...MORE].map(k => `<option value="${k}" ${S.filter === k ? "selected" : ""}>${tabs[k]}${had ? ` · ${cnt(k)}` : ""}</option>`).join("")}</select>${svg("caret")}</label></div>
     <div class="fu-hero"><div><small class="fu-hero-top">${esc(heroTop)}</small><b>${esc(heroBig)}</b>${had ? `<small>${list.filter(x => msgRecent(x.id)).length} messaged this week · ${list.filter(x => x.visited).length} visited</small>` : ""}</div>${withPhone.length > 1 && !S.preview ? `<button type="button" class="pill-btn sm" id="fu-all" title="${fresh.length < withPhone.length ? `Leaves out ${withPhone.length - fresh.length} messaged in the last 7 days` : ""}">Message everyone</button>` : ""}</div>
     ${list.length ? `<div class="fu-list">${list.map(x => personCard(x, mine.get(x.id))).join("")}</div>`
       : `<div class="card"><p class="empty">${had ? "Nobody in this list." : `No service was recorded on ${esc(nice(day || today(), true))}.`}</p></div>`}`;
   { const q = x => ({name: x.full_name, phone: x.phone, mid: x.id, day: x.first_visit || "", kind: msgKind(x, p)});
     el.querySelector("#fu-all")?.addEventListener("click", () => textPerson({queue: (fresh.length ? fresh : withPhone).map(q), full: withPhone.map(q)})); }
   el.querySelectorAll("[data-fuvisit]").forEach(b => b.onclick = () => visitDialog(mine.get(b.dataset.fuvisit)));
-  el.querySelector(".fu-swipe .chip.on")?.scrollIntoView({block: "nearest", inline: "center"});
+  el.querySelector("#fu-sel").onchange = e => { S.filter = e.target.value; render(); };
   el.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   { const btn = el.querySelector("#fu-more"), pop = el.querySelector(".fu-pop");  // More: the other lists, in a small menu like the dashboard's
     const show = on => { pop.hidden = !on; btn.setAttribute("aria-expanded", on); if (on) setTimeout(() => document.addEventListener("click", away, {once: true}), 0); };
@@ -3022,9 +3032,15 @@ function followup(el) {
   calPick(el.querySelector("#fu-day"));
   el.querySelector("#fu-day").onchange = e => { S.fuDay = e.target.value; render(); };
   const back = el.querySelector("#fu-latest"); if (back) back.onclick = () => { S.fuDay = ""; render(); };
-  el.querySelector("#dl").onclick = () => download(`${norm(tabs[S.filter]).replace(/ /g, "_")}_${S.church}_${day || today()}.csv`,
-    [["Church", "Name", "Status", "Missed in a row", "Last seen", "Phone", "Pastor", "Age group"],
-     ...list.map(x => [S.church, x.full_name, FLAG[x.flag], x.missed, x.seen || "", x.phone || "", x.pastor || "", x.kid ? "Child" : "Adult"])]);
+  // Copy list: the names as text, ready to paste into WhatsApp or any group chat (no phone numbers)
+  el.querySelector("#fu-copy").onclick = async () => {
+    if (!list.length) return toast("Nobody in this list to copy.");
+    const txt = [`*${tabs[S.filter]} · ${list.length}*`, `${S.church}${had ? ` · after ${S.names[day] || svcName(day)}, ${when}` : ""}`, "",
+      ...list.map((x, i) => `${i + 1}. ${x.full_name}${x.missed ? ` (missed ${x.missed} in a row)` : !x.seen ? " (not seen yet)" : ""}`)].join("\n");
+    try { await navigator.clipboard.writeText(txt); toast("List copied. Paste it into WhatsApp or any group."); }
+    catch { const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "position:fixed;top:0;opacity:0"; document.body.append(ta); ta.select();
+      const ok = document.execCommand("copy"); ta.remove(); toast(ok ? "List copied. Paste it into WhatsApp or any group." : "Couldn't copy on this device."); }
+  };
 }
 // Congregation → Import people: a church admin or the team adds a list of names at once. Pick a CSV file or paste a list.
 // Files don't have to follow a set layout: each column is matched to Name, First name, Last name, Phone, Type, Age group or
