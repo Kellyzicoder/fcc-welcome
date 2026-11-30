@@ -1700,11 +1700,22 @@ const head = (title, sub, buttons = "") => `<div class="head">${ICON[S.view] ? `
 // The heading's buttons. On a phone, a page with a main button and others shows the main one and a ⋯ button; ⋯ shows the rest under it.
 const headActs = b => { const n = (b.match(/class="pill-btn/g) || []).length, more = n >= 2 && /class="pill-btn primary/.test(b);
   return `<div class="head-acts ${more ? "has-more" : ""}">${b}${more ? `<button type="button" class="icon-btn head-more" aria-expanded="false" aria-label="More actions" title="More">${svg("more")}</button>` : ""}</div>`; };
-document.addEventListener("click", e => { const m = e.target.closest(".head-more");
-  document.querySelectorAll(".head-acts.open").forEach(x => { if (!m || !x.contains(m)) { x.classList.remove("open"); x.querySelector(".head-more")?.setAttribute("aria-expanded", "false"); } });
-  if (m) { const box = m.closest(".head-acts"), on = !box.classList.contains("open"); box.classList.toggle("open", on); m.setAttribute("aria-expanded", String(on)); }
-  else if (e.target.closest(".head-acts.open .pill-btn")) { const box = e.target.closest(".head-acts"); box.classList.remove("open"); }
-});
+// ⋯ opens a small popup listing the page's other buttons; tapping one presses the real button (so it works the same on every phone)
+document.addEventListener("click", e => { const m = e.target.closest(".head-more"); if (!m) return;
+  e.preventDefault(); e.stopPropagation();
+  const rest = [...m.closest(".head-acts").querySelectorAll(":scope > .pill-btn:not(.primary)")]; if (!rest.length) return;
+  document.querySelectorAll(".modal").forEach(x => x.remove());
+  const d = document.createElement("div"); d.className = "modal";
+  d.innerHTML = `<div class="sheet narrow head-menu" role="dialog" aria-modal="true" aria-label="More">
+    <div class="card-head"><h2>More</h2><span class="gap"></span><button type="button" class="icon-btn" data-x aria-label="Close">${svg("close")}</button></div>
+    <div class="head-menu-list">${rest.map((b, i) => `<button type="button" class="pill-btn" data-hm="${i}">${b.innerHTML}</button>`).join("")}</div></div>`;
+  document.body.append(d);
+  const close = () => { d.remove(); document.removeEventListener("keydown", key); }, key = ev => { if (ev.key === "Escape") close(); };
+  document.addEventListener("keydown", key);
+  d.onclick = ev => { const h = ev.target.closest("[data-hm]");
+    if (h) { close(); rest[+h.dataset.hm].click(); return; }
+    if (ev.target === d || ev.target.closest("[data-x]")) close(); };
+}, true);
 const FLAG_WHY = {red: `Red: missed ${RED_AT} or more services in a row. Give them a call.`, yellow: `Amber: missed ${YELLOW_AT}–${RED_AT - 1} services in a row. A quick check-in.`,
   blue: "Missed this service, but not enough in a row to worry yet.", ok: "Coming regularly."};
 const badge = f => `<span class="badge ${f}" title="${esc(FLAG_WHY[f] || "")}">${FLAG[f]}</span>`;
