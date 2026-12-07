@@ -876,6 +876,7 @@ create table if not exists bacenta_guest_ticks (
 -- church admin, there's no request.
 alter table bacenta_guests add column if not exists status text not null default 'approved' check (status in ('pending', 'approved'));
 alter table bacenta_guests add column if not exists approved_by text;
+alter table bacenta_guests add column if not exists invited_by text;  -- a person or a team (optional)
 create or replace function app_guest_status() returns trigger language plpgsql set search_path = public as $$
 begin
   new.status := case when app_role() in ('admin', 'lead') then 'approved' else 'pending' end;  -- whatever was sent
@@ -952,8 +953,8 @@ begin
   if x.status <> 'pending' or x.member_id is not null then return null; end if;
   if ok then
     mid := substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
-    insert into members (id, full_name, phone, birthday, address, type, status, church, follow_up, created_at)
-    values (mid, regexp_replace(trim(x.full_name), '\s+', ' ', 'g'), trim(coalesce(x.phone, '')), x.birthday, x.address,
+    insert into members (id, full_name, phone, birthday, address, invited_by, type, status, church, follow_up, created_at)
+    values (mid, regexp_replace(trim(x.full_name), '\s+', ' ', 'g'), trim(coalesce(x.phone, '')), x.birthday, x.address, x.invited_by,
             case when typ in ('member', 'visitor', 'first_timer') then typ else 'visitor' end, '',
             case when ch = app_home_church() then null else ch end, 'Added from ' || bn || ' (Bacenta)', stamp);
     insert into bacenta_ticks (bacenta, meeting_date, member_id, checked_at, from_guest)  -- their Bacenta attendance comes with them
@@ -1902,7 +1903,7 @@ begin
    where id = mid and wiped_at is null;
   update registrations set full_name = 'Removed person', phone = null, email = null, invited_by = null, how_heard = null, notes = null
    where member_id = mid;
-  update bacenta_guests set full_name = 'Removed person', phone = null, address = null, birthday = null where member_id = mid;
+  update bacenta_guests set full_name = 'Removed person', phone = null, address = null, birthday = null, invited_by = null where member_id = mid;
   update visits set note = null where member_id = mid and note is not null;
   update activity_log set detail = '' where member_id = mid and coalesce(detail, '') <> '';
 end $$;
@@ -2324,6 +2325,7 @@ create table if not exists converts (
   called_on date, visited_on date, foundation_on date, baptised_on date,
   created_by text, created_at timestamptz not null default now());
 create index if not exists converts_church on converts (church, decided_on desc);
+alter table converts add column if not exists invited_by text;  -- a person or a team (optional)
 alter table converts enable row level security;
 create or replace function app_converts_ok(ch text) returns boolean language sql stable security definer set search_path = public as
 $$ select coalesce(app_role() = 'admin' or (app_role() in ('lead', 'pastor', 'team') and app_church() = ch), false) $$;

@@ -83,6 +83,11 @@ const isSelf = (pastor, m) => !!bare(pastor) && bare(pastor) === bare(m.full_nam
 const genderOf = m => ({f: "Female", female: "Female", m: "Male", male: "Male"})[norm(m.gender)] || "";
 const rolesOf = m => String(m.role || "").split(",").map(x => x.trim().replace(/\s+/g, " ")).filter(Boolean);  // "Tech Team, Worship Team" is two roles
 const byName = (a, b) => norm(a.full_name).localeCompare(norm(b.full_name));
+// "Invited by" (optional): one person, or a team that went on outreach. Suggestions: the church's teams, then its names.
+const inviters = ch => { const here = S.members.filter(m => churchOf(m) === ch && m.full_name !== "Removed person");
+  return [...new Set(["Outreach team", ...here.flatMap(rolesOf).sort(), ...here.map(m => m.full_name).sort()])]; };
+const inviteInput = (id, ch, value = "") => `<input class="in" id="${id}" list="${id}-list" maxlength="120" autocomplete="off" placeholder="A name or a team" value="${esc(value)}"><datalist id="${id}-list">${inviters(ch).map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
+const tidyInvite = v => String(v || "").trim().replace(/\s+/g, " ").slice(0, 120);
 const canApprove = () => S.me.role === "admin" || S.me.role === "lead";  // each church's admins handle its own sign-ups
 const canTeam = () => ["admin", "lead"].includes(S.me.role);  // Team forms: an admin (every church) or a church admin (their own)
 // WhatsApp text: a line is a string, or [emoji, text]; the emoji is left out when emojis are switched off
@@ -398,7 +403,7 @@ async function converts(el) {
   const card = r => { const n = CV_STEPS.filter(([k]) => r[k]).length;
     return `<div class="card cv" data-cv="${esc(r.id)}"><div class="cv-top"><span ${avaStyle(r.full_name)}>${esc(initials(r.full_name))}</span>
       <div class="cv-who"><b>${r.member_id ? `<button type="button" class="link" data-person="${esc(r.member_id)}">${esc(r.full_name)}</button>` : esc(r.full_name)}</b>
-        <small>${esc(nice2(r.decided_on))} · ${esc(CV_PLACE[r.place] || "")}${r.assigned_to ? ` · with ${esc(shortTitle(r.assigned_to))}` : ""}</small>${msgTag(lastMsg(r.id, "convert_id"))}</div>
+        <small>${esc(nice2(r.decided_on))} · ${esc(CV_PLACE[r.place] || "")}${r.assigned_to ? ` · with ${esc(shortTitle(r.assigned_to))}` : ""}${r.invited_by ? ` · invited by ${esc(r.invited_by)}` : ""}</small>${msgTag(lastMsg(r.id, "convert_id"))}</div>
       <span class="cv-n" title="${n} of 4 steps done">${n}/4</span></div>
       <div class="cv-steps">${CV_STEPS.map(([k, t]) => `<button type="button" class="cv-step ${r[k] ? "on" : ""}" data-step="${k}" ${ro ? "disabled" : ""} aria-pressed="${!!r[k]}" title="${r[k] ? `${t} on ${esc(nice2(r[k]))}. Tap to undo.` : `Tap when ${t.toLowerCase()} is done`}">${r[k] ? svg("tick") : ""}${t}</button>`).join("")}</div>
       ${r.notes ? `<p class="cv-notes">${esc(r.notes)}</p>` : ""}
@@ -464,6 +469,7 @@ async function converts(el) {
         <div><label class="f" for="cv-phone">Phone</label><input class="in" id="cv-phone" type="tel" maxlength="30" value="${esc(r?.phone || "")}" placeholder="So someone can call them"></div>
         <div class="row"><div><label class="f" for="cv-day">Gave their life on</label><input class="in" id="cv-day" type="date" required max="${today()}" value="${esc(r?.decided_on || today())}"></div>
           <div><label class="f" for="cv-place">Where</label><select class="in" id="cv-place">${Object.entries(CV_PLACE).map(([k, t]) => `<option value="${k}" ${(r?.place || "service") === k ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
+        <div><label class="f" for="cv-from">Invited by <small class="muted">(optional)</small></label>${inviteInput("cv-from", S.church, r?.invited_by || "")}</div>
         <div><label class="f" for="cv-care">Looked after by</label><select class="in" id="cv-care"><option value="">Nobody yet</option>${[...new Set([...care, ...(r?.assigned_to && !care.includes(r.assigned_to) ? [r.assigned_to] : [])])].map(n => `<option ${r?.assigned_to === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
         <div><label class="f" for="cv-notes">Notes <small class="muted">(prayer points, questions, family)</small></label><textarea class="in" id="cv-notes" rows="3" maxlength="2000">${esc(r?.notes || "")}</textarea></div>
       </div>
@@ -482,10 +488,11 @@ async function converts(el) {
     d.querySelector("form").onsubmit = async e => { e.preventDefault(); const go = $("cv-save"); go.disabled = true;
       const body = {full_name: $("cv-name").value.trim(), phone: $("cv-phone").value.trim() || null, decided_on: $("cv-day").value || today(), place: $("cv-place").value,
                     assigned_to: $("cv-care").value || null, notes: $("cv-notes").value.trim() || null, member_id: mid};
+      const from = tidyInvite($("cv-from").value); if (from || r?.invited_by) body.invited_by = from || null;
       try { if (r) await api(`converts?id=eq.${r.id}`, {method: "PATCH", prefer: "return=minimal", body});
             else await api("converts", {method: "POST", prefer: "return=minimal", body: {...body, church: S.church}});
             close(); toast(r ? "Saved." : `${body.full_name.split(" ")[0]} added. Welcome to the family!`); render(); }
-      catch (err) { go.disabled = false; toast(/converts|schema cache/i.test(err.message) ? "Run the latest setup SQL in Supabase first." : "Not saved: " + err.message); } };
+      catch (err) { go.disabled = false; toast(/converts|invited_by|schema cache/i.test(err.message) ? "Run the latest setup SQL in Supabase first." : "Not saved: " + err.message); } };
   }
 }
 // Where a finished summary can go. WhatsApp is always there on phones; Settings → Sharing summaries adds the others.
@@ -1224,7 +1231,8 @@ async function signOut() { try { await auth("logout", {}, S.session?.access_toke
 async function load() {
   const since = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
   const [members, ticks, services, seen, lists, parts, pticks] = await Promise.all([
-    all("members?select=id,full_name,phone,email,address,birthday,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version&order=full_name")
+    all("members?select=id,full_name,phone,email,address,birthday,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version,invited_by&order=full_name")
+      .catch(() => all("members?select=id,full_name,phone,email,address,birthday,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version&order=full_name"))
       .catch(() => all("members?select=id,full_name,phone,email,address,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version&order=full_name"))  // before the birthday column is added
       .catch(() => all("members?select=id,full_name,phone,type,status,age_group,gender,pastor,church,role,date_joined,first_visit,created_at,version&order=full_name"))  // before the address column is added
       .catch(() => all("members?select=id,full_name,phone,type,status,age_group,pastor,church,role,date_joined,first_visit,created_at,version&order=full_name")),
@@ -1263,7 +1271,8 @@ async function freshen() {
   if (Date.now() - freshAt < 15000) return false;  // just done
   const since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
   const [members, ticks, services, parts, pticks, pending, teamPending] = await Promise.all([
-    all("members?select=id,full_name,phone,email,address,birthday,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version&order=full_name")
+    all("members?select=id,full_name,phone,email,address,birthday,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version,invited_by&order=full_name")
+      .catch(() => all("members?select=id,full_name,phone,email,address,birthday,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version&order=full_name"))
       .catch(() => all("members?select=id,full_name,phone,email,address,type,status,age_group,gender,pastor,shepherd,church,role,group_name,date_joined,first_visit,created_at,version&order=full_name"))  // before the birthday column is added
       .catch(() => all("members?select=id,full_name,phone,type,status,age_group,gender,pastor,church,role,date_joined,first_visit,created_at,version&order=full_name"))
       .catch(() => all("members?select=id,full_name,phone,type,status,age_group,pastor,church,role,date_joined,first_visit,created_at,version&order=full_name")),
@@ -2678,6 +2687,7 @@ function checkin(el) {
       <div><label class="f" for="a-type">Attendance Type</label><select class="in" id="a-type"><option value="first_timer">First-timer</option><option value="visitor">Visitor</option><option value="member">Member</option></select></div>
       <div><label class="f" for="a-age">Age group</label><select class="in" id="a-age"><option>Adult</option><option>Child</option></select></div>
       <div><label class="f" for="a-gender">Gender</label><select class="in" id="a-gender"><option value="">Not given</option><option>Female</option><option>Male</option></select></div>
+      <div><label class="f" for="a-from">Invited by <span class="muted">(optional)</span></label>${inviteInput("a-from", S.church)}</div>
       <div style="flex:0 0 auto;display:flex;gap:8px;flex-wrap:wrap"><button class="pill-btn primary">Add &amp; check in</button><button class="pill-btn" data-only>Add only</button></div></div>
       </form>`}`;
   const box = el.querySelector("#names");
@@ -3003,6 +3013,7 @@ function checkin(el) {
         <label class="bk-drop" style="padding:12px"><input type="file" id="tl-file" accept=".csv,.txt,text/csv,text/plain"><span class="bk-drop-btn" style="font-size:15px;padding:10px 18px">${svg("upload")}<span>Choose a file</span></span></label>
         <textarea class="in" id="tl-text" rows="6" placeholder="Ama Mensah&#10;Kofi Boateng&#10;Efua Owusu"></textarea>
         <div id="tl-prev"></div>
+        <div id="tl-from-wrap" hidden><label class="f" for="tl-from">Invited by (optional, for all the new ones)</label>${inviteInput("tl-from", S.church)}</div>
       </div>
       <div class="modal-foot"><button type="button" class="pill-btn" data-x>Cancel</button><button class="pill-btn primary" id="tl-go" disabled>Tick people</button></div></form>`;
     document.body.append(d);
@@ -3028,7 +3039,7 @@ function checkin(el) {
         <ul>${found.map(m => `<li><span>${esc(m.full_name)}</span><small>${here[m.id] ? "already ticked" : "will be ticked"}</small></li>`).join("")}
         ${missing.map(x => `<li class="skip"><span>${esc(x)}</span><small>not on ${esc(S.church)}'s list</small></li>`).join("")}</ul>
         ${missing.length && !pastor ? `<label class="tl-add"><input type="checkbox" id="tl-new"> Add the ${missing.length} not found as first-timers and tick them too</label>` : ""}</div>` : "";
-      const go = () => { const n = found.length - already.length + ($("tl-new")?.checked ? missing.length : 0); $("tl-go").disabled = !n; $("tl-go").textContent = n ? `Tick ${n} ${n === 1 ? "person" : "people"}` : "Tick people"; };
+      const go = () => { $("tl-from-wrap").hidden = !$("tl-new")?.checked; const n = found.length - already.length + ($("tl-new")?.checked ? missing.length : 0); $("tl-go").disabled = !n; $("tl-go").textContent = n ? `Tick ${n} ${n === 1 ? "person" : "people"}` : "Tick people"; };
       $("tl-new")?.addEventListener("change", go); go();
     };
     $("tl-text").oninput = read;
@@ -3042,6 +3053,7 @@ function checkin(el) {
         if ($("tl-new")?.checked && missing.length) {
           for (const raw of missing) { const name = raw.replace(/\s+/g, " ").slice(0, 80);
             added.push({id: newId(), full_name: name, phone: "", type: "first_timer", status: "", age_group: "Adult", church: S.church, created_at: at, first_visit: S.date}); }
+          const from = tidyInvite($("tl-from").value); if (from) added.forEach(m => m.invited_by = from);
           await api("members", {method: "POST", prefer: "return=minimal", body: added});
           S.members.push(...added); mine.push(...added);
         }
@@ -3137,7 +3149,7 @@ function checkin(el) {
     const copy = id => f.querySelector("#" + id).outerHTML.replace(`id="${id}"`, `id="n-${id}"`);  // the same boxes and choices
     d.innerHTML = `<form class="sheet narrow" role="dialog" aria-modal="true" aria-label="Add someone new">
       <div class="card-head"><h2>Add someone new</h2><span class="gap"></span><button type="button" class="icon-btn" data-x aria-label="Close">${svg("close")}</button></div>
-      <div class="fields">${[["a-name", "Full name"], ["a-phone", "Phone (optional)"], ["a-type", "Attendance Type"], ["a-age", "Age group"], ["a-gender", "Gender"]].map(([id, t]) =>
+      <div class="fields">${[["a-name", "Full name"], ["a-phone", "Phone (optional)"], ["a-type", "Attendance Type"], ["a-age", "Age group"], ["a-gender", "Gender"], ["a-from", "Invited by (optional)"]].map(([id, t]) =>
         `<div><label class="f" for="n-${id}">${t}</label>${copy(id)}</div>`).join("")}</div>
       <div class="modal-foot ci-new-foot"><button class="pill-btn primary">Add &amp; check in</button><button class="pill-btn" data-only>Add only</button></div></form>`;
     document.body.append(d);
@@ -3148,7 +3160,7 @@ function checkin(el) {
     d.querySelector("#n-a-name").focus();
     d.querySelector("form").onsubmit = e => {  // fill in the form below and send it the same way, with the button that was pressed
       e.preventDefault();
-      for (const id of ["a-name", "a-phone", "a-type", "a-age", "a-gender"]) f.querySelector("#" + id).value = d.querySelector("#n-" + id).value;
+      for (const id of ["a-name", "a-phone", "a-type", "a-age", "a-gender", "a-from"]) f.querySelector("#" + id).value = d.querySelector("#n-" + id).value;
       if (!f.querySelector("#a-name").value.trim()) return d.querySelector("#n-a-name").focus();
       close(); f.requestSubmit(e.submitter?.hasAttribute("data-only") ? f.querySelector("[data-only]") : f.querySelector("button:not([data-only])"));
     };
@@ -3165,6 +3177,7 @@ function checkin(el) {
       if (!known) {
         const m = {id, full_name: name, phone: el.querySelector("#a-phone").value.trim(), type, status: "", age_group: el.querySelector("#a-age").value, ...(el.querySelector("#a-gender").value ? {gender: el.querySelector("#a-gender").value} : {}),
                    church: S.church, created_at: isoLocal(), [type === "member" ? "date_joined" : "first_visit"]: S.date};
+        const from = tidyInvite(el.querySelector("#a-from").value); if (from) m.invited_by = from;
         await api("members", {method: "POST", prefer: "return=minimal", body: m});
         S.members.push(m); mine.push(m); mine.sort((a, b) => norm(a.full_name).localeCompare(norm(b.full_name)));
       }
@@ -3424,6 +3437,7 @@ function bulkAdd() {
       <div id="bk-map"></div>
       <div class="bk-two"><div><label class="f" for="bk-type">Everyone is</label><select class="in" id="bk-type">${typeOpts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</select></div>
         <div><label class="f" for="bk-age">Age group</label><select class="in" id="bk-age"><option>Adult</option><option>Child</option></select></div></div>
+      <div><label class="f" for="bk-from">Invited by (optional, for everyone in this list)</label>${inviteInput("bk-from", S.church)}</div>
       <p class="note" style="margin:0 2px">They go on <b>${esc(S.church)}</b>'s list. You can change anyone below.</p>
       <div id="bk-prev"></div>
     </div>
@@ -3556,8 +3570,9 @@ function bulkAdd() {
     e.preventDefault();
     const ok = rows.filter(r => !r.why), go = $("bk-go"), err = $("bk-err"); if (!ok.length) return;
     const type0 = $("bk-type").value, age0 = $("bk-age").value, at = isoLocal(), day = today();
+    const from = tidyInvite($("bk-from").value);
     const list = ok.map(r => { const type = r.type || type0;
-      return {id: newId(), full_name: r.name, phone: r.phone, type, status: r.status || "", age_group: r.age || age0, ...(r.gender ? {gender: r.gender} : {}),
+      return {...(from ? {invited_by: from} : {}), id: newId(), full_name: r.name, phone: r.phone, type, status: r.status || "", age_group: r.age || age0, ...(r.gender ? {gender: r.gender} : {}),
               ...(r.email ? {email: r.email} : {}), ...(r.address ? {address: r.address} : {}), ...(r.team ? {role: r.team} : {}), ...(r.group ? {group_name: r.group} : {}),
               church: S.church, created_at: at, [type === "member" ? "date_joined" : "first_visit"]: r.joined || day}; });
     go.disabled = true; err.hidden = true; go.textContent = "Importing…";
@@ -3772,6 +3787,7 @@ function people(el) {
       {k: "gender", label: "Gender", value: "", type: "select", options: [["", "Not given"], ["Female", "Female"], ["Male", "Male"]]},
       {k: "birthday", label: "Birthday (optional)", value: "", type: "date"},
       {k: "address", label: "Address (optional)", value: ""},
+      {k: "invited_by", label: "Invited by (optional)", value: "", suggest: inviters(S.church)},
       // pastors and shepherds: tick from the church's lists; with no list yet, type the name (as on Edit)
       ...(lead ? [plist.length ? {k: "pastor", label: "Pastors (optional)", value: [], type: "multi", options: plist.map(n => [n, shortTitle(n)])}
                                : {k: "pastor", label: "Pastors (optional)", value: "", hint: "Add pastors on the Pastors page to choose from a list."}] : []),
@@ -3786,7 +3802,7 @@ function people(el) {
       const m = {id: newId(), full_name: name, phone: v.phone, email: v.email.toLowerCase(), type: v.type, status: "", age_group: v.age_group, church: S.church, created_at: isoLocal(),
         [v.type === "member" ? "date_joined" : "first_visit"]: today(),
         ...(v.gender ? {gender: v.gender} : {}), ...(v.birthday ? {birthday: v.birthday} : {}), ...(v.address ? {address: v.address.slice(0, 200)} : {}),
-        ...(v.pastor ? {pastor: v.pastor} : {}), ...(v.shepherd ? {shepherd: v.shepherd} : {})};
+        ...(v.pastor ? {pastor: v.pastor} : {}), ...(v.shepherd ? {shepherd: v.shepherd} : {}), ...(v.invited_by ? {invited_by: v.invited_by} : {})};
       try { await api("members", {method: "POST", prefer: "return=minimal", body: m}); }
       catch (err) { throw new Error(/birthday|address|gender|shepherd/.test(err.message) ? "Run the latest setup SQL in Supabase once to save this, then try again." : "Not saved: " + err.message); }
       S.members.push({...m, version: 1}); log("add_person", m.id, "done", "Congregation · Add a person");
@@ -3826,6 +3842,7 @@ function editPerson(m) {
       {k: "phone", label: "Phone", value: m.phone || "", type: "tel"},
       {k: "email", label: "Email", value: m.email || "", type: "email"},
       {k: "address", label: "Address", value: m.address || ""},
+      {k: "invited_by", label: "Invited by", value: m.invited_by || "", suggest: inviters(churchOf(m))},
       ...("birthday" in m ? [{k: "birthday", label: "Birthday", value: m.birthday || "", type: "date"}] : []),
       {k: "role", label: "Roles", value: rolesOf(m).join(", "), suggest: roleNames, many: true, hint: "Separate several with commas."},
       {k: "type", label: "Attendance Type", value: typeKey(m), type: "select", options: typeOpts},
@@ -4715,7 +4732,8 @@ async function bacentas(el, mode = "manage") {
       // everyone else already has the church's people loaded
       shep ? api("rpc/app_bacenta_people", {method: "POST", body: {}}) : Promise.resolve(S.members.filter(m => churchOf(m) === S.church && ruleOf(m) !== "gone")),
       // Bacenta-only people: on a Bacenta's list but not on the church's register (yet)
-      all("bacenta_guests?select=id,bacenta,full_name,phone,birthday,address,member_id,status,added_by,centa&order=full_name")
+      all("bacenta_guests?select=id,bacenta,full_name,phone,birthday,address,member_id,status,added_by,centa,invited_by&order=full_name")
+        .catch(() => all("bacenta_guests?select=id,bacenta,full_name,phone,birthday,address,member_id,status,added_by,centa&order=full_name"))
         .catch(() => all("bacenta_guests?select=id,bacenta,full_name,phone,birthday,address,member_id,status,added_by&order=full_name")).catch(() => []),
       all(`bacenta_guest_ticks?select=bacenta,meeting_date,guest&meeting_date=gte.${since}`).catch(() => []),
       api("rpc/app_bacenta_helpers", {method: "POST", body: {}}).catch(() => all("bacenta_helpers?select=bacenta,email,role")).catch(() => []),  // with names
@@ -4893,7 +4911,7 @@ async function bacentas(el, mode = "manage") {
     if (ab && waiting.length) {
       ab.innerHTML = `<div class="card" style="margin-bottom:14px;border:1px solid var(--h3)"><div class="card-head"><h2>Waiting to join the Congregation list</h2><span class="gap"></span><span class="muted" style="font-size:13px">${waiting.length} ${waiting.length === 1 ? "name" : "names"} added at a Bacenta</span></div>
         <div class="scroll"><table><thead><tr><th>Name</th><th>Bacenta</th><th>Phone</th><th>Added by</th><th></th></tr></thead><tbody>${waiting.map(g => `<tr>
-          <td><b>${esc(g.full_name)}</b></td><td>${esc(list.find(x => x.id === g.bacenta)?.name || "")}</td><td>${g.phone ? esc(g.phone) : `<span class="muted">Not given</span>`}</td><td class="muted">${esc(g.added_by || "")}</td>
+          <td><b>${esc(g.full_name)}</b>${g.invited_by ? `<br><small class="muted">Invited by ${esc(g.invited_by)}</small>` : ""}</td><td>${esc(list.find(x => x.id === g.bacenta)?.name || "")}</td><td>${g.phone ? esc(g.phone) : `<span class="muted">Not given</span>`}</td><td class="muted">${esc(g.added_by || "")}</td>
           <td style="white-space:nowrap"><button class="pill-btn sm primary" data-bcok="${esc(g.id)}">Add to Congregation</button> <button class="pill-btn sm" data-bclink="${esc(g.id)}" title="They're already on the Congregation list under their name">Already on it</button> <button class="pill-btn sm" data-bcno="${esc(g.id)}">Keep as Bacenta only</button></td></tr>`).join("")}</tbody></table></div>
         <p class="note" style="margin:10px 2px 0"><b>Already on it</b> links them to their existing name. <b>Bacenta only</b> keeps them off the church list.</p></div>`;
       const done = msg => toast(msg);
@@ -5077,7 +5095,8 @@ async function bacentas(el, mode = "manage") {
     $("#bc-new")?.addEventListener("click", () => formDialog(`Add someone new to ${b.name}`, [
       {k: "full_name", label: "Full name", value: S.bcQ || "", required: true, hint: bacAll() ? "Bacenta list only. Link them to the register once they come on Sundays."
         : "They go on this Bacenta's list now. A church admin will approve adding them to the church's Congregation list."},
-      {k: "phone", label: "Phone (optional)", value: "", type: "tel"}, {k: "birthday", label: "Birthday (optional)", value: "", type: "date"}, {k: "address", label: "Address (optional)", value: ""}],
+      {k: "phone", label: "Phone (optional)", value: "", type: "tel"}, {k: "birthday", label: "Birthday (optional)", value: "", type: "date"}, {k: "address", label: "Address (optional)", value: ""},
+      {k: "invited_by", label: "Invited by (optional)", value: "", suggest: inviters(S.church)}],
       async v => {
         const name = v.full_name.slice(0, 80); if (!name) throw new Error("Type their name.");
         const bad = phoneProblem(v.phone, false); if (bad) throw new Error(bad);
@@ -5085,7 +5104,7 @@ async function bacentas(el, mode = "manage") {
         if (same) throw new Error(same.guest ? `${same.full_name} is already on this Bacenta's list: search for them and tick.` : `${same.full_name} is already on the church's list: search for them and tick.`);
         const gid = crypto.randomUUID(), d = S.bcDate;
         try {
-          await api("bacenta_guests", {method: "POST", prefer: "return=minimal", body: {id: gid, bacenta: b.id, full_name: name, phone: v.phone || null, birthday: v.birthday || null, address: v.address.slice(0, 200) || null, added_by: S.me.name || S.me.email, ...(tc ? {centa: tc.id} : {})}});
+          await api("bacenta_guests", {method: "POST", prefer: "return=minimal", body: {id: gid, bacenta: b.id, full_name: name, phone: v.phone || null, birthday: v.birthday || null, address: v.address.slice(0, 200) || null, added_by: S.me.name || S.me.email, ...(tc ? {centa: tc.id} : {}), ...(v.invited_by ? {invited_by: v.invited_by} : {})}});
           await api("bacenta_guest_ticks", {method: "POST", prefer: "return=minimal", body: {bacenta: b.id, meeting_date: d, guest: gid, checked_at: isoLocal()}});
         } catch (err) { throw new Error(bacentaSetup(err)); }
         const m = {id: "g:" + gid, gid, bacenta: b.id, full_name: name, phone: v.phone, birthday: v.birthday, address: v.address, guest: true, pending: !bacAll()};
@@ -5141,7 +5160,7 @@ async function person(el) {
   const flock = asPastor ? p.people.filter(x => x.id !== m.id && pastorsOf(x).some(n => isSelf(n, m))).sort(byName) : [];  // if they are a pastor: who is under them
   el.innerHTML = top + `
     <div class="card" style="margin-bottom:14px"><div class="card-head"><div class="who big"><span>${esc(initials(m.full_name))}</span>${esc(m.full_name)}</div><span class="gap"></span>${state}</div>
-      <p class="facts">${[typeName(m), isKid(m) ? "Child" : "Adult", m.phone || ""].filter(Boolean).map(esc).join(" · ")}${pastorsOf(m).length ? `<br>Pastor: ${pastorsOf(m).map(pastorBtn).join(", ")}` : ""}${shepherdsOf(m).length ? `<br>Shepherd: ${shepherdsOf(m).map(esc).join(", ")}` : ""}</p></div>
+      <p class="facts">${[typeName(m), isKid(m) ? "Child" : "Adult", m.phone || ""].filter(Boolean).map(esc).join(" · ")}${pastorsOf(m).length ? `<br>Pastor: ${pastorsOf(m).map(pastorBtn).join(", ")}` : ""}${shepherdsOf(m).length ? `<br>Shepherd: ${shepherdsOf(m).map(esc).join(", ")}` : ""}${m.invited_by ? `<br>Invited by: ${esc(m.invited_by)}` : ""}</p></div>
     ${S.visits ? (() => { const vs = S.visits.filter(v => v.member_id === m.id); return `<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>Visits</h2><span class="gap"></span>${canVisit() ? `<button class="pill-btn sm" id="pe-visit">Log visit</button>` : ""}</div>
       ${vs.length ? `<ul class="vlist">${vs.map(v => `<li><b>${esc(full(v.visit_date))}</b> · ${esc(v.visited_by)}${v.outcome === "not_seen" ? " · they weren't in" : ""}${v.note ? `<br><span class="muted">${esc(v.note)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="empty" style="margin:0">No visits recorded.</p>`}</div>`; })() : ""}
     ${(() => { const ms = (S.msgs || []).filter(x => x.member_id === m.id); if (!ms.length) return "";  // messages sent to them, newest first
