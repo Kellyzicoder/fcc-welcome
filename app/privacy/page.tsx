@@ -27,9 +27,9 @@ export default function Privacy() {
         <h2>What we keep</h2>
         <ul>
           <li><b>From the welcome form:</b> your name and phone, and if you give them your email, who invited you, and anything you'd like prayer or help with.</li>
-          <li><b>About people in our congregations:</b> name, phone, email, address and birthday where given, which services, Bacenta and Centa meetings you came to, and notes the team makes to look after you (such as a follow-up call or a home visit).</li>
+          <li><b>About people in our congregations:</b> name, phone, email, address, birthday and who invited you where given, which services, Bacenta and Centa meetings you came to, and notes the team makes to look after you (such as a follow-up call or a home visit).</li>
           <li><b>For people who sign in to the app (our team):</b> your email, name, role and church; your settings; when you last signed in; and what you did in the app (the activity log), such as ticking attendance or downloading a list.</li>
-          <li><b>New converts:</b> the name and phone of someone who gives their life to Christ, when and where, who is looking after them, the next steps they've taken (a call, a visit, the foundation class, baptism) and notes to help care for them.</li>
+          <li><b>New converts:</b> the name and phone of someone who gives their life to Christ, when and where, who invited them, who is looking after them, the next steps they've taken (a call, a visit, the foundation class, baptism) and notes to help care for them.</li>
           <li><b>Community messages</b> that team members send each other in the app.</li>
           <li><b>Photos of the congregation:</b> the team may take a wide photo during a service to count how many came. It isn't used to work out who anyone is. Only the main admin and that church's admins can see saved photos. If you'd like one deleted, ask.</li>
           <li><b>Phone notifications:</b> if you turn on reminders, your phone's notification address (not your number) and the times you chose.</li>
