@@ -1519,24 +1519,21 @@ div:has(> .cal-btn) {flex: 0 0 auto !important;} .cal-btn {max-width: none;}
 @media (max-width: 900px) { .bd-tiles {grid-template-columns: repeat(2, minmax(0, 1fr));} .bd-grid.three {grid-template-columns: minmax(0, 1fr);} .bd-bars {gap: 4px; height: 180px;} .bd-bar small {font-size: 9.5px; transform: rotate(-35deg); transform-origin: top center;} }
 @media (max-width: 420px) { .bd-pie-row {flex-direction: column; align-items: stretch;} .bd-ring {align-self: center;} .bd-tile > b {font-size: 30px;} }
 @media print { .bd-top button, .bd-x {display: none;} .bd-card, .bd-tile {break-inside: avoid;} }
-/* ---- Check-in: one A to Z list of names, each a card with its round tick beside the name (the whole card is the button), and a letter strip down the side to jump */
+/* ---- Check-in: one A to Z list of names, each a card that is the button itself (it fills with colour when ticked), and a letter strip down the side to jump */
 .ci-sum {display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 2px 4px 16px;}
 .ci-sum > b {font-size: 40px; line-height: 1; letter-spacing: -.02em;} .ci-sum-t {font-size: 17px; font-weight: 600;}
 .ci-sum-d {color: var(--ink-2); font-size: 15px;} .ci-sum-d b {color: var(--ink);}
 .ci-wrap {position: relative; display: flex; align-items: flex-start; gap: 6px;} .ci-wrap > #names {flex: 1; min-width: 0;}
 .ci-names {display: flex; flex-direction: column; gap: 8px;}
 .ci-letter {margin: 14px 4px 2px; font-size: 13px; font-weight: 700; color: var(--ink-3); scroll-margin-top: 90px;} .ci-letter:first-child {margin-top: 2px;}
-.ci-row {position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line); background: var(--card); cursor: pointer; border-radius: 16px; -webkit-user-select: none; user-select: none;}
+.ci-row {position: relative; display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--line); background: var(--card); cursor: pointer; border-radius: 16px; -webkit-user-select: none; user-select: none;}
 .ci-row:hover {background: var(--soft); border-color: var(--accent);} .ci-row.on {background: var(--accent-soft); border-color: var(--accent);}
 .ci-row .nava {width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; font-size: 13px; font-weight: 700; flex: none;}
 .ci-who {flex: 1; min-width: 0; display: flex; flex-direction: column;} .ci-who b {font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .ci-who small {color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;} .ci-who small:empty {display: none;}
-.ci-cb {position: absolute; left: 12px; top: 50%; width: 36px; height: 36px; margin: -18px 0 0; opacity: 0; cursor: pointer;}
-.ci-tick {order: -1; width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; border: 2px solid var(--ink-3); background: var(--card); transition: background .15s, border-color .15s;}
-.ci-tick svg {width: 22px; height: 22px; color: #fff; stroke-width: 2.8; opacity: 0;}
-.ci-row.on .ci-tick {background: var(--accent); border-color: var(--accent);} .ci-row.on .ci-tick svg {opacity: 1;}
-.ci-row:hover .ci-tick {border-color: var(--accent);} .ci-cb:focus-visible + .ci-tick {outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px;}
-.ci-cb:disabled + .ci-tick {opacity: .55;} .ci-row:has(.ci-cb:disabled) {cursor: default;}
+.ci-cb {position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none;}
+.ci-row.on {box-shadow: inset 0 0 0 1px var(--accent);} .ci-row:has(.ci-cb:focus-visible) {outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px;}
+.ci-row:has(.ci-cb:disabled) {cursor: default; opacity: .6;}
 .ci-az {position: sticky; top: 76px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 8px 2px; border-radius: 16px; background: var(--soft);
   height: min(calc(100dvh - 110px), 760px); box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ns-resize;}  /* the full height of the screen, letters spread out */
 .ci-az button {flex: 1 1 0; min-height: 0; width: 28px; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-2); border-radius: 10px; cursor: pointer; touch-action: none;}
@@ -1544,7 +1541,7 @@ div:has(> .cal-btn) {flex: 0 0 auto !important;} .cal-btn {max-width: none;}
 .ci-az.sliding {background: var(--accent-soft);}
 .ci-az-pop {position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 30; width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center;
   font-size: 44px; font-weight: 700; color: var(--accent-ink); background: var(--accent); box-shadow: 0 12px 30px rgba(8, 15, 30, .25); pointer-events: none;} .ci-az-pop[hidden] {display: none;}
-@media (max-width: 720px) { .ci-sum > b {font-size: 34px;} .ci-az {top: 64px; height: calc(100dvh - 200px);} .ci-az button {font-size: 11px; width: 24px;} .ci-row {gap: 10px; padding: 8px 10px;} .ci-cb {left: 10px;} }
+@media (max-width: 720px) { .ci-sum > b {font-size: 34px;} .ci-az {top: 64px; height: calc(100dvh - 200px);} .ci-az button {font-size: 11px; width: 24px;} .ci-row {gap: 10px; padding: 8px 10px;} }
 /* ---- Follow-up: a card per person with Message, Call and Log visit; on phones the lists are tabs you swipe */
 .fu-swipe {gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 14px; padding: 2px 16px; white-space: nowrap;} .fu-swipe::-webkit-scrollbar {display: none;}
 @media (max-width: 700px) { .fu-swipe.fu-narrow {display: flex;} .fu-swipe .chip {flex: none;} }
@@ -1746,10 +1743,10 @@ div:has(> .cal-btn) {flex: 0 0 auto !important;} .cal-btn {max-width: none;}
 /* ---- Smooth movement for tabs and buttons (off with Reduce motion) */
 @keyframes fcc-tab {from {transform: scale(.92); opacity: .6;} to {transform: none; opacity: 1;}}
 @media (prefers-reduced-motion: no-preference) {
-  .seg button, .seg.ci-seg button, .atabs button, .fu-tabs #fu-more, .ci-teams .rpill, .ci-date, .cal-btn, .vs-tile, .ph-quick button, .ph-person, .fu-row, .pm-row, .ci-row, .ci-tick, .ci-az button {transition: background-color .22s ease, color .22s ease, border-color .22s ease, box-shadow .22s ease, transform .15s ease, opacity .2s ease;}
+  .seg button, .seg.ci-seg button, .atabs button, .fu-tabs #fu-more, .ci-teams .rpill, .ci-date, .cal-btn, .vs-tile, .ph-quick button, .ph-person, .fu-row, .pm-row, .ci-row, .ci-az button {transition: background-color .22s ease, color .22s ease, border-color .22s ease, box-shadow .22s ease, transform .15s ease, opacity .2s ease;}
   .seg button[aria-pressed="true"], .atabs button[aria-selected="true"], .fu-tabs #fu-more[aria-pressed="true"], .ci-teams .rpill[aria-pressed="true"], .fu-swipe .chip.on {animation: fcc-tab .26s cubic-bezier(.2, .8, .2, 1);}
   .pill-btn:hover:not(:disabled), .ph-go:hover, .pm-go:hover, .cal-btn:hover, .ci-date:hover {transform: translateY(-1px);}
-  .pill-btn:active:not(:disabled), .seg button:active, .ph-go:active, .pm-go:active, .ph-quick button:active, .ci-tick:active, .ci-date:active {transform: scale(.96);}
+  .pill-btn:active:not(:disabled), .seg button:active, .ph-go:active, .pm-go:active, .ph-quick button:active, .ci-row:active, .ci-date:active {transform: scale(.96);}
   .fu-hero, .ph-hero, .pm-hero, .vs-tile.hero {animation: fcc-rise .32s cubic-bezier(.2, .7, .2, 1) both;}
   .ci-pop {animation: fcc-drop .18s ease both; transform-origin: top left;}
 }
