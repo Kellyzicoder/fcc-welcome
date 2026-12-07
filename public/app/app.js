@@ -1246,6 +1246,7 @@ async function load() {
   S.ticks = ticks; S.names = Object.fromEntries(services.map(s => [s.service_date, s.name]));
   S.partsOk = parts !== null; S.parts = {}; for (const r of parts || []) (S.parts[r.service_date] ??= []).push({part: r.part, name: r.name});
   S.pticks = pticks;
+  await loadHeads(since);
   S.bacList = await all("bacentas?select=id,church,name,shepherd,pastor,meet_day,active,created_at&order=name").catch(() => null);  // for Check-in's Service | Bacenta switch
   S.bacHelp = await all("bacenta_helpers?select=bacenta,email,role").catch(() => []);  // who leads or assists which Bacenta
   S.centas = await all("centas?select=id,bacenta,name,shepherd,active").catch(() => []);  // and who shepherds which Centa
@@ -1272,7 +1273,8 @@ async function freshen() {
     all(`service_ticks?select=service_date,part,member_id&service_date=gte.${since}`).catch(() => null),
     canApprove() ? api(`registrations?select=created_at&status=eq.pending&church=eq.${encodeURIComponent(S.church)}`).then(newSignups).catch(() => S.pending) : 0,
     canTeam() ? api("team_requests?select=created_at&status=eq.pending").then(r => newSince(r, "teamforms")).catch(() => 0) : 0]);  // all at once, not one after another
-  const sig = JSON.stringify([members, ticks, services, parts, pticks, pending, teamPending]), changed = sig !== S.freshSig; S.freshSig = sig;
+  await loadHeads(since);
+  const sig = JSON.stringify([members, ticks, services, parts, pticks, pending, teamPending, S.heads]), changed = sig !== S.freshSig; S.freshSig = sig;
   S.members = S.me.role === "pastor" && S.me.base !== "pastor" ? members.filter(m => careOf(m).some(n => norm(n) === norm(S.me.pastor))) : members;
   S.ticks = S.ticks.filter(t => t.service_date < since).concat(ticks);
   for (const k of Object.keys(S.names)) if (k >= since) delete S.names[k];
@@ -1293,6 +1295,74 @@ function partCounts(p, d) {
   return partsOf(d).map(x => ({...x, n: new Set(S.pticks.filter(t => t.service_date === d && t.part === x.part && day[t.member_id]).map(t => t.member_id)).size}));
 }
 const isSunday = d => new Date(d + "T12:00:00").getDay() === 0;
+// Headcounts tapped off a photo (Check-in → Count from photo). Only the numbers are saved, never the photo: settings key
+// 'heads:<date>:<church>' holds {"0": whole day, "1": first service, "2": second…}. Kept apart from ticks, so no total changes.
+const headKey = d => `heads:${d}:${S.church}`;
+const headRead = v => { try { return JSON.parse(v || "{}") || {}; } catch { return {}; } };
+// n: which of the day's services (0 = the day isn't split). A count taken before a day was split belongs to the first service.
+const headSlot = (d, n) => { const v = S.heads?.[headKey(d)] || {}, first = partsOf(d)[0]?.part || 1;
+  const slots = n ? [String(n), ...(n === first ? ["0"] : [])] : ["0", "1"]; return slots.find(k => v[k]); };
+const headFor = (d, n = 0) => S.heads?.[headKey(d)]?.[headSlot(d, n)]?.n || 0;
+const headLines = d => partsOf(d).length ? partsOf(d).filter(x => headFor(d, x.part)).map(x => [partName(d, x.part), headFor(d, x.part)])
+  : headFor(d) ? [["", headFor(d)]] : [];
+async function loadHeads(since) {
+  const rows = await api(`settings?select=key,value&key=like.heads:*&key=gte.heads:${since}`).catch(() => null);
+  if (rows) S.heads = {...S.heads, ...Object.fromEntries(rows.map(r => [r.key, headRead(r.value)]))};
+}
+// Tap each head on a photo to count a congregation without names. The photo stays on this phone: it's never uploaded.
+function photoCount(title, save) {
+  document.querySelectorAll(".modal").forEach(m => m.remove());
+  const d = document.createElement("div"); d.className = "modal";
+  d.innerHTML = `<div class="sheet pc" role="dialog" aria-modal="true" aria-label="Count from photo">
+    <div class="card-head"><h2>Count from photo</h2><span class="gap"></span><button type="button" class="icon-btn" data-x aria-label="Close">${svg("close")}</button></div>
+    <p class="note" style="margin:0 0 12px">${esc(title)}. The photo stays on this phone and isn't saved. Only the number is.</p>
+    <label class="bk-drop pc-pick"><input type="file" accept="image/*"><span class="bk-drop-btn">${svg("upload")}<span>Take or choose a photo</span></span></label>
+    <div class="pc-work" hidden>
+      <div class="pc-tools"><b class="pc-n" aria-live="polite">0</b><span class="muted">counted</span><span class="gap" style="flex:1"></span>
+        <button type="button" class="pill-btn sm" data-zoom="-1" aria-label="Zoom out">−</button><button type="button" class="pill-btn sm" data-zoom="1" aria-label="Zoom in">+</button>
+        <button type="button" class="pill-btn sm" data-undo>Undo</button></div>
+      <div class="pc-view"><div class="pc-stage"><img alt="The photo being counted"></div></div>
+      <p class="note" style="margin:8px 0 0">Tap each head. Tap a dot to take it off. Zoom in for people at the back.</p></div>
+    <div class="modal-foot"><button type="button" class="pill-btn" data-x>Cancel</button><button type="button" class="pill-btn primary" data-save disabled>Save count</button></div></div>`;
+  document.body.append(d);
+  const $ = q => d.querySelector(q), img = $("img"), stage = $(".pc-stage"), view = $(".pc-view"), marks = [];
+  let url = "", zoom = 1, sure = false;
+  const done = () => { if (url) URL.revokeObjectURL(url); d.remove(); document.removeEventListener("keydown", key); };
+  // closing would lose the dots (the photo isn't kept), so it takes a second tap once there are any
+  const close = () => { if (marks.length && !sure && d.isConnected) { sure = true; toast(`Tap close again to lose these ${marks.length}.`); return; } done(); };
+  const key = e => { if (!d.isConnected) return done(); if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", key);
+  const show = () => { sure = false; $(".pc-n").textContent = marks.length; $("[data-save]").disabled = !marks.length;
+    $("[data-save]").textContent = marks.length ? `Save ${marks.length}` : "Save count"; $("[data-undo]").disabled = !marks.length; };
+  $("input").onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(f);
+    img.onload = () => { $(".pc-pick").hidden = true; $(".pc-work").hidden = false; show(); };
+    img.onerror = () => toast("That file didn't open as a photo. Try another one.");
+    img.src = url;
+  };
+  stage.onclick = e => {
+    const dot = e.target.closest(".pc-dot");
+    if (dot) { marks.splice(marks.indexOf(dot), 1); dot.remove(); return show(); }
+    const r = img.getBoundingClientRect(), m = document.createElement("button");
+    m.type = "button"; m.className = "pc-dot"; m.setAttribute("aria-label", "Remove this one");
+    m.style.left = `${(e.clientX - r.left) / r.width * 100}%`; m.style.top = `${(e.clientY - r.top) / r.height * 100}%`;
+    stage.append(m); marks.push(m); show();
+  };
+  d.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => {  // keeps the middle of what's on screen in the middle
+    const next = Math.min(6, Math.max(1, zoom + +b.dataset.zoom)), by = next / zoom;
+    const x = (view.scrollLeft + view.clientWidth / 2) * by, y = (view.scrollTop + view.clientHeight / 2) * by;
+    zoom = next; stage.style.width = `${zoom * 100}%`; view.scrollLeft = x - view.clientWidth / 2; view.scrollTop = y - view.clientHeight / 2;
+  });
+  $("[data-undo]").onclick = () => { marks.pop()?.remove(); show(); };
+  d.onclick = e => { if (e.target.closest("[data-x]")) close(); };  // a tap outside doesn't close it: too easy to lose a count
+  $("[data-save]").onclick = async e => {
+    e.target.disabled = true;
+    try { await save(marks.length); done(); } catch (err) { toast(err.message); e.target.disabled = false; }
+  };
+  show();
+}
 function picture(upTo = today()) {  // everything the pages show, as things stood on upTo (today unless a past service is asked for)
   const mine = S.members.filter(m => churchOf(m) === S.church);
   const ids = new Set(mine.map(m => m.id)), byDate = {};
@@ -1740,13 +1810,14 @@ function reportMulti(p, o) {
   for (let i = 1; i <= n; i++) {
     const part = parts[i - 1], ppl = part ? membersAt(p, day, part.part) : null, kidsIn = ppl ? ppl.filter(isKid).length : 0, adultsIn = ppl ? ppl.length - kidsIn : 0;
     out.push(`— ${(o.groups?.[i - 1] || part?.name || `Service ${i}`).toUpperCase()} —`, `PREACHER NAME - ${o["preacher_" + i] || ""}`, `SERMON TITLE: ${o["sermon_" + i] || ""}`, "",
+      ...(part && headFor(day, part.part) ? [`HEADCOUNT (FROM PHOTO) - ${headFor(day, part.part)}`, ""] : []),
       `*ADULTS - ${adultsIn + num("zoomA_" + i) + num("yt_" + i) + num("fb_" + i) + XP.reduce((a, [, k]) => a + num(k + "_" + i), 0)}`, ...(ppl ? [`[Attending: Adults - ${adultsIn}]`] : []),
       `[Zoom: Adults - ${num("zoomA_" + i)}]`, `[Youtube -  ${num("yt_" + i)}]`, `[Facebook -  ${num("fb_" + i)}]`, ...XP.map(([nm, k]) => `[${nm} -  ${num(k + "_" + i)}]`), "",
       `*CHILDREN - ${kidsIn + num("zoomK_" + i)}`, ...(ppl ? [`[Attending - ${kidsIn}]`] : []), `[Zoom - ${num("zoomK_" + i)}]`, "", `New Converts - ${num("converts_" + i)}`, "");
   }
   const kidsIn = p.kids, adultsIn = p.present.length - kidsIn, online = sum("zoomA") + sum("yt") + sum("fb") + XP.reduce((a, [, k]) => a + sum(k), 0);
   const firsts = p.present.filter(m => m.type === "first_timer");
-  out.push("— WHOLE DAY (each person counted once) —", `*ADULTS - ${adultsIn + online}`, `[Attending: Adults - ${adultsIn}]`, `[Online - ${online}]`, "",
+  out.push("— WHOLE DAY (each person counted once) —", ...(!parts.length && headFor(day) ? [`HEADCOUNT (FROM PHOTO) - ${headFor(day)}`] : []), `*ADULTS - ${adultsIn + online}`, `[Attending: Adults - ${adultsIn}]`, `[Online - ${online}]`, "",
     `*CHILDREN - ${kidsIn + sum("zoomK")}`, `[Attending - ${kidsIn}]`, `[Zoom - ${sum("zoomK")}]`, "",
     `First timers - ${firsts.length}`, ...(o.names && firsts.length ? [firsts.map(m => m.full_name).join(", ")] : []), "",
     `Visitors - ${p.visitors}`, ...(o.names && p.visitors ? [p.present.filter(m => m.type === "visitor").map(m => m.full_name).join(", ")] : []), "",
@@ -1767,6 +1838,7 @@ function report(p, o = {}) {
   const out = [`${svcName(day).toUpperCase()} ATTENDANCE`, "", `DAY - ${new Date(day + "T12:00:00").toLocaleDateString("en-NZ", {weekday: "long"}).toUpperCase()}`, "",
     `DATE - ${dmy(day)}`, "", `PREACHER NAME - ${o.preacher || ""}`, "", `SERMON TITLE: ${o.sermon || ""}`, "", `BRANCH/MISSION - ${S.church}`, "",
     ...(partsOf(day).length ? [`SERVICES - ${partCounts(p, day).map(x => `${x.name}: ${x.n}`).join(", ")} (${p.present.length} people in total)`, ""] : []),
+    ...headLines(day).flatMap(([name, c]) => [`HEADCOUNT (FROM PHOTO${name ? `, ${name.toUpperCase()}` : ""}) - ${c}`, ""]),
     `*ADULTS - ${adults}`, `[Attending: Adults - ${adultsIn}]`, `[Zoom: Adults - ${n("zoomA")}]`, `[Youtube -  ${n("yt")}]`, `[Facebook -  ${n("fb")}]`, ...XP.map(([nm, k]) => `[${nm} -  ${n(k)}]`), "",
     `*CHILDREN - ${kids}`, `[Attending - ${kidsIn}]`, `[Zoom - ${n("zoomK")}]`, "",
     `First timers - ${firsts.length}`, ...(o.names && firsts.length ? [firsts.map(m => m.full_name).join(", ")] : []), "",
@@ -1785,6 +1857,7 @@ function summary(p, o = {}) {
   const flagged = f => p.people.filter(x => x.flag === f);
   return wa([`*FCC ${S.church}*${S.emoji ? " ⛪" : ""}`, p.last ? `${S.names[p.last] || "Service"} · ${nice(p.last, true)}` : "No services recorded yet", "",
     ["✅", `Present: *${p.present.length}*`], ...(p.last && partsOf(p.last).length ? partCounts(p, p.last).map(x => ["⛪", `${x.name}: *${x.n}*`]) : []),
+    ...(p.last ? headLines(p.last).map(([name, c]) => ["📷", `Headcount from photo${name ? ` (${name})` : ""}: *${c}*`]) : []),
     ["🧑", `Adults: *${p.present.length - p.kids}*`], ["🧒", `Kids: *${p.kids}*`],
     ["👋", `First-timers: *${p.first}*`], ...who(p.present.filter(m => m.type === "first_timer")),
     ...(p.visitors ? [["🤝", `Visitors: *${p.visitors}*`], ...who(p.present.filter(m => m.type === "visitor"))] : []), "", "*Follow-up*",
@@ -2519,6 +2592,7 @@ function checkin(el) {
           <div id="ci-parts"></div></div></details>
       <span class="gap"></span>
       <div class="ci-sum" aria-live="polite"><b id="n-in">0</b><span class="ci-of"> of <span id="n-all">0</span></span> here<span class="ci-more"> · <span id="n-ad">0</span> adults · <span id="n-kid">0</span> kids · <b id="n-not">0</b> not yet</span></div></div>
+    ${pastor ? "" : `<div class="pc-line"><button type="button" class="pill-btn sm" id="ci-photo">Count from photo</button><span id="ci-heads" aria-live="polite"></span></div>`}
     <label class="find-bar ci-find">${svg("search")}<input id="q" type="search" placeholder="Find a name, phone or team" value="${esc(S.q)}" aria-label="Find a name, phone or team" autocomplete="off"></label>
     <div id="ci-only"></div>
     <div class="rpills ci-teams" id="ci-teams" aria-label="Teams" hidden></div>
@@ -2618,6 +2692,7 @@ function checkin(el) {
         return left.length < 2 ? [] : left;
       });
       S.pticks = S.pticks.filter(t => !(t.service_date === day && gone.includes(t.part) && ids.includes(t.member_id)));
+      if (S.heads?.[headKey(day)]?.[String(n)]) await saveHeads(day, n, 0).catch(() => {});  // the removed service's photo count goes with it
       S.parts[day] = list.length < 2 ? [] : list.map(x => ({part: x.part, name: x.name})).sort((a, b) => a.part - b.part); if (S.ciParts) delete S.ciParts[day];
       log("edit", "", "done", `${S.church} · ${day}: removed ${partName(day, n)}`);
       toast(left.length < 2 ? "Back to one service today. Everyone ticked is still in the day's total." : "Service removed. Everyone ticked is still in the day's total.");
@@ -2701,10 +2776,49 @@ function checkin(el) {
     const ids = mine.filter(m => here[m.id]), kids = ids.filter(isKid).length;
     el.querySelector("#n-in").textContent = ids.length; el.querySelector("#n-ad").textContent = ids.length - kids;
     el.querySelector("#n-kid").textContent = kids; el.querySelector("#n-not").textContent = mine.length - ids.length;
+    drawHeads(ids.length);
     el.querySelector("#n-all").textContent = mine.length; el.querySelector(".ci-sum").title = `${ids.length - kids} adults · ${kids} kids · ${mine.length - ids.length} not yet`;
   };
+  // Headcount from a photo, shown beside the ticks: the difference is roughly who came without giving a name
+  let armedHead = false;
+  const drawHeads = ticked => {
+    const box = el.querySelector("#ci-heads"); if (!box) return;
+    const n = headFor(S.date, curPart()), more = n - ticked;
+    box.innerHTML = n ? `<b>${n}</b> counted from a photo${more > 0 ? ` · about ${more} not ticked` : ""} <button type="button" class="plink" id="ci-heads-x">${armedHead ? "Tap again to remove" : "Remove"}</button>` : "";
+    box.querySelector("#ci-heads-x")?.addEventListener("click", async () => {
+      if (lock) return toast("This service is locked. Unlock it to make changes.");
+      if (!armedHead) { armedHead = true; draw(); setTimeout(() => { if (armedHead) { armedHead = false; if (S.view === "checkin") draw(); } }, 4000); return; }
+      armedHead = false;
+      try { await saveHeads(S.date, curPart(), 0); toast("Photo count removed."); draw(); } catch (err) { toast(err.message); }
+    });
+  };
+  // one day's counts are read fresh before saving, so another service's count from another phone isn't written over
+  const saveHeads = async (day, part, n) => {
+    const key = headKey(day), q = `settings?select=value&key=eq.${encodeURIComponent(key)}`;
+    try {
+      const v = headRead((await api(q))?.[0]?.value);
+      S.heads = {...S.heads, [key]: v};
+      const old = headSlot(day, part); if (old) delete v[old];
+      if (n) v[String(part)] = {n, by: S.me.name || S.me.email, at: isoLocal()};
+      await api("settings?on_conflict=key", {method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: {key, value: JSON.stringify(v)}});
+      log("edit", "", "done", `${S.church} · ${day}: ${n ? `counted ${n} from a photo` : "removed the photo count"}`);
+    } catch (err) { throw new Error(/row-level|policy|permission/i.test(err.message) ? "Not saved: run the latest setup SQL in Supabase once, then try again." : "Not saved: " + err.message); }
+  };
+  el.querySelector("#ci-photo")?.addEventListener("click", async () => {
+    if (lock) return toast("This service is locked. Unlock it to make changes.");
+    if (!(await dayOk())) return;
+    const day = S.date, part = curPart();  // the service being counted, even if the page moves on while counting
+    photoCount(`${part ? partName(day, part) : svcName(day)}, ${nice(day, true)}`, async n => {
+      await saveHeads(day, part, n); toast(`Saved: ${n} counted from the photo.`); if (S.view === "checkin") draw();
+    });
+  });
   const pull = async () => {
     const n = curPart(), day0 = S.date;
+    if (!pastor) api(`settings?select=value&key=eq.${encodeURIComponent(headKey(day0))}`).then(rows => {
+      const key = headKey(day0), v = headRead(rows?.[0]?.value), same = JSON.stringify(v) === JSON.stringify(S.heads?.[key] || {});
+      S.heads = {...S.heads, [key]: v};
+      if (!same && S.view === "checkin" && day0 === S.date) draw();
+    }).catch(() => {});
     const [rows, prows] = await Promise.all([api(`attendance?select=member_id,checked_at&service_date=eq.${day0}`).catch(() => null),
       n ? api(`service_ticks?select=member_id,checked_at,part&service_date=eq.${day0}`).catch(() => null) : null]);
     readLock();

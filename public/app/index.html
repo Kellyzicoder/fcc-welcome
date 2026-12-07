@@ -396,6 +396,13 @@ html.strong[data-theme="dark"] {--ink-2: #d3dae4; --ink-3: #aab4c2; --line: #3e4
 .suggest {display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px;} .suggest:empty {display: none;} .chip.sm {padding: 5px 11px; font-size: 13px;}
 .bulk > * {white-space: nowrap;} .bulk {flex-wrap: wrap; display: flex; align-items: center; gap: 8px; position: sticky; top: 8px; z-index: 5; background: var(--card); border: 1px solid var(--accent); border-radius: 14px; padding: 8px 10px 8px 14px; margin-bottom: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.12);}
 .bulk .gap {flex: 1;} .tick {width: 36px;} .tick input {width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer;}
+.pc-line {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; font-size: 14px;}
+.pc-pick {display: block;} .pc-pick[hidden], .pc-work[hidden] {display: none;}
+.pc-tools {display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;} .pc-n {font-size: 30px; line-height: 1; min-width: 2ch;}
+.pc-view {overflow: auto; max-height: 55dvh; border-radius: 14px; background: var(--soft); overscroll-behavior: contain;}
+.pc-stage {position: relative; width: 100%; cursor: crosshair; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;}
+.pc-stage img {display: block; width: 100%; height: auto;}
+.pc-dot {position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; padding: 0; border-radius: 50%; background: #ffcf00; border: 2px solid #141a26; cursor: pointer;}
 .sheet.narrow {width: min(520px, 100%);} .fields {display: grid; gap: 14px;} .fields .f {display: block;}
 .pill-btn.sm {padding: 7px 12px; font-size: 13.5px;} .chip svg {width: 14px; height: 14px; margin-left: 8px; vertical-align: -2px; opacity: .6;}
 button.chip {cursor: pointer; font: inherit; font-weight: 500;} button.chip:not(.on):hover {border-color: var(--accent); color: var(--accent);}

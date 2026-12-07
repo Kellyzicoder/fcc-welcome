@@ -603,6 +603,17 @@ drop policy if exists "app: pastors change check-in locks" on settings;
 create policy "app: pastors change check-in locks" on settings for update to authenticated
   using (key like 'lock:%' and app_role() = 'pastor' and substr(key, 17) = app_church())
   with check (key like 'lock:%' and app_role() = 'pastor' and substr(key, 17) = app_church());
+-- Count from photo on Check-in (settings key 'heads:<date>:<church>', numbers only, no photo): that church's admins and team.
+drop policy if exists "app: see photo headcounts" on settings;
+create policy "app: see photo headcounts" on settings for select to authenticated
+  using (key like 'heads:%' and app_role() in ('admin', 'lead', 'team') and app_can_see(substr(key, 18)));
+drop policy if exists "app: add photo headcounts" on settings;
+create policy "app: add photo headcounts" on settings for insert to authenticated
+  with check (key like 'heads:%' and app_role() in ('admin', 'lead', 'team') and app_can_see(substr(key, 18)));
+drop policy if exists "app: change photo headcounts" on settings;
+create policy "app: change photo headcounts" on settings for update to authenticated
+  using (key like 'heads:%' and app_role() in ('admin', 'lead', 'team') and app_can_see(substr(key, 18)))
+  with check (key like 'heads:%' and app_role() in ('admin', 'lead', 'team') and app_can_see(substr(key, 18)));
 
 -- Rename a church everywhere it is recorded, in one all-or-nothing step: the church itself, its sign-ins, its
 -- people, its pastor list, its report list and its email log. Only the admin may do this. The home church keeps its
@@ -624,6 +635,7 @@ begin
   update settings set key = 'pastors:' || n where key = 'pastors:' || o;
   update settings set key = 'report_recipients:' || n where key = 'report_recipients:' || o;
   update settings set key = 'pastor_group_size:' || n where key = 'pastor_group_size:' || o;
+  update settings set key = left(key, 17) || n where key like 'heads:%' and substr(key, 18) = o;  -- photo headcounts
   update email_log set kind = split_part(kind, ':', 1) || ':' || n where kind like '%:' || o;
   insert into activity_log (id, at, kind, service_date, member_id, detail, by_name, result)
   values (substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), to_char(now(), 'YYYY-MM-DD"T"HH24:MI:SSOF'), 'rename_church',
