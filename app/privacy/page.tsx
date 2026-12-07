@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const UPDATED = "7 November 2026";
+const UPDATED = "8 December 2026";
 
 export default function Privacy() {
   const email = process.env.PRIVACY_EMAIL?.trim();
@@ -31,9 +31,10 @@ export default function Privacy() {
           <li><b>For people who sign in to the app (our team):</b> your email, name, role and church; your settings; when you last signed in; and what you did in the app (the activity log), such as ticking attendance or downloading a list.</li>
           <li><b>New converts:</b> the name and phone of someone who gives their life to Christ, when and where, who is looking after them, the next steps they've taken (a call, a visit, the foundation class, baptism) and notes to help care for them.</li>
           <li><b>Community messages</b> that team members send each other in the app.</li>
+          <li><b>Photos of the congregation:</b> the team may take a wide photo during a service to count how many came. It isn't used to work out who anyone is. Only the main admin and that church's admins can see saved photos. If you'd like one deleted, ask.</li>
           <li><b>Phone notifications:</b> if you turn on reminders, your phone's notification address (not your number) and the times you chose.</li>
         </ul>
-        <p>We don't collect your location, contacts, photos or anything for advertising, and the app has no ads or trackers.</p>
+        <p>We don't collect your location, contacts or anything for advertising, and the app has no ads or trackers.</p>
 
         <h2>Why</h2>
         <p>To welcome new people, keep track of who came, notice when someone has been away so a pastor or shepherd can check in, and share attendance numbers within the church.</p>
@@ -48,6 +49,7 @@ export default function Privacy() {
         <ul>
           <li>Someone not seen at church for five years has their name and contact details wiped automatically. Attendance numbers stay, without a name.</li>
           <li>Community messages are deleted after 180 days.</li>
+          <li>Photos taken for counting are deleted after 8 weeks, the next time an admin opens Check-in.</li>
           <li>New convert records are deleted five years after the day they gave their life to Christ.</li>
           <li>The activity log keeps 12 months.</li>
           <li>A team member can delete their own sign-in at any time (below).</li>
