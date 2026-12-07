@@ -2671,6 +2671,7 @@ function checkin(el) {
     <div class="msg locked" id="ci-locked" hidden></div>
     <h2 id="ci-title" class="ci-sr">Names A to Z</h2>
     <div class="ci-wrap"><div id="names" class="ci-card"></div><nav class="ci-az" id="ci-az" aria-label="Jump to a letter" hidden></nav></div><div id="ci-pager"></div>
+    <div class="ci-done"><button type="button" class="pill-btn primary" id="ci-lock-end">Finished? Save and lock</button></div>
     <div style="margin:12px 0 14px;text-align:right" id="ci-clear-wrap" hidden><button type="button" class="pill-btn sm" id="ci-clear">Untick everyone</button></div>
     ${pastor ? "" : `<form class="card" id="add"><div class="card-head"><h2>Add someone new</h2></div><div class="row">
       <div><label class="f" for="a-name">Full name</label><input class="in" id="a-name" required></div>
@@ -2914,7 +2915,10 @@ function checkin(el) {
   const showLock = () => {
     const b = el.querySelector("#ci-lock"), note = el.querySelector("#ci-locked");
     b.innerHTML = lock ? `${svg("unlock")}Unlock` : "Save and lock";
-    note.hidden = !lock; if (lock) note.textContent = `Saved and locked${lock.by ? " by " + lock.by : ""}. Unlock to make changes.`;
+    // the same button again under the names (where you are when you finish), and Unlock right in the locked notice
+    el.querySelector("#ci-lock-end").innerHTML = lock ? `${svg("unlock")}Unlock` : "Finished? Save and lock";
+    note.hidden = !lock; if (lock) { note.innerHTML = `<span>${esc(`Saved and locked${lock.by ? " by " + lock.by : ""}.`)}</span><button type="button" class="pill-btn sm">${svg("unlock")}Unlock</button>`;
+      note.querySelector("button").onclick = () => b.click(); }
     for (const id of ["ci-all", "ci-none", "ci-clear"]) { const x = el.querySelector("#" + id); if (x && lock) x.disabled = true; }
     const go = el.querySelector("#add button.primary"); if (go) go.disabled = !!lock;
   };
@@ -2934,6 +2938,7 @@ function checkin(el) {
       toast(lock ? "Saved and locked." : "Unlocked. You can change ticks again."); draw(); showLock();
     } catch (err) { toast(/row-level|policy/i.test(err.message) ? "Not saved: run the latest setup SQL in Supabase once, then try again." : "Not saved: " + err.message); }
   };
+  el.querySelector("#ci-lock-end").onclick = () => el.querySelector("#ci-lock").click();
   // Ticks are saved under the date picked. On a day with no usual service (e.g. a Monday, ticking from paper after Sunday),
   // ask once before the first tick, so the numbers don't end up on the wrong day.
   const dayKey = () => S.church + "|" + S.date;

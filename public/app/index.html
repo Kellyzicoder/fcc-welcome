@@ -1029,7 +1029,8 @@ input.in::placeholder, textarea.in::placeholder {color: var(--ink-3); opacity: 1
 .fields-grid {display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px;} .fields-grid .wide {grid-column: 1 / -1;}
 .bulk .bulk-del {color: var(--red);}
 .pill-btn.danger {grid-column: 1 / -1; color: var(--red); border-color: transparent; background: none;} .pill-btn.danger:hover {background: var(--red-soft, rgba(220,38,38,.08));}
-.msg.locked {margin: 0 0 12px; background: var(--accent-soft); color: var(--ink);} .names input:disabled {cursor: not-allowed;}
+.msg.locked {margin: 0 0 12px; background: var(--accent-soft); color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;} .msg.locked[hidden] {display: none;}
+.ci-done {display: flex; justify-content: center; margin: 14px 0;} .names input:disabled {cursor: not-allowed;}
 .tile.link {cursor: pointer;} .tile.link:hover {border-color: var(--accent);} .chart g.col {cursor: pointer;}
 .top .back {margin-right: 8px; padding: 8px 4px;} .req {color: var(--red);}
 @media (max-width: 400px) {.dock button.on.long span {display: none;} .dock button.on.long {padding: 0 16px;}}
