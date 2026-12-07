@@ -285,6 +285,14 @@
     await new Promise(r => setTimeout(r, 60));  // feels like a real connection
     if (url.pathname === "/app-config") return json({url: DB, key: "demo"});
     if (url.origin === DB && url.pathname.startsWith("/auth/v1/")) return json({access_token: "demo", refresh_token: "demo", expires_in: 86400, user: {email: "demo@example.com"}});
+    if (url.origin === DB && url.pathname.startsWith("/storage/v1/")) {  // saved headcount photos: kept in this tab only
+      const path = decodeURIComponent(url.pathname.slice("/storage/v1/object/".length)), kept = (window.fccDemoPhotos ??= new Map());
+      if (path.startsWith("list/")) { const pre = JSON.parse(init.body).prefix;
+        return json([...new Set([...kept.keys()].filter(k => !pre || k.startsWith(pre + "/")).map(k => k.split("/")[pre ? 1 : 0]))].map(n => ({name: n, id: pre ? n : null}))); }
+      if (method === "DELETE") { for (const k of JSON.parse(init.body).prefixes) kept.delete(k); return json([]); }
+      if (method === "POST") { kept.set(path.slice(path.indexOf("/") + 1), init.body); return json({}); }
+      const f = kept.get(path.split("/").slice(2).join("/")); return f ? new Response(f) : json({message: "Not found"}, 404);
+    }
     if (url.origin === DB && url.pathname.startsWith("/rest/v1/")) {
       const h = init.headers || {}, prefer = h.Prefer || h.prefer || "";
       try { return rest(method, url, init.body, prefer); } catch (e) { return json({message: "Demo: " + e.message}, 400); }

@@ -603,7 +603,7 @@ drop policy if exists "app: pastors change check-in locks" on settings;
 create policy "app: pastors change check-in locks" on settings for update to authenticated
   using (key like 'lock:%' and app_role() = 'pastor' and substr(key, 17) = app_church())
   with check (key like 'lock:%' and app_role() = 'pastor' and substr(key, 17) = app_church());
--- Count from photo on Check-in (settings key 'heads:<date>:<church>', numbers only, no photo): that church's admins and team.
+-- Count from photo on Check-in (the numbers: settings key 'heads:<date>:<church>'): that church's admins and team.
 drop policy if exists "app: see photo headcounts" on settings;
 create policy "app: see photo headcounts" on settings for select to authenticated
   using (key like 'heads:%' and app_role() in ('admin', 'lead', 'team') and app_can_see(substr(key, 18)));
@@ -2706,3 +2706,25 @@ grant execute on function app_board_link(date, int), app_board_links(), app_boar
 grant execute on function app_board(text) to anon, authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------- photos behind the headcounts (Check-in → Count from photo)
+-- A private bucket, one folder per church (the church's name in hex). Whoever does check-in for a church can add a photo;
+-- only the admin and that church's admin can see or delete them. The app deletes photos older than 8 weeks.
+do $$ begin
+  if to_regclass('storage.buckets') is null then return; end if;
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('headcount-photos', 'headcount-photos', false, 5242880, array['image/jpeg'])
+    on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+  drop policy if exists "app: add headcount photos" on storage.objects;
+  create policy "app: add headcount photos" on storage.objects for insert to authenticated
+    with check (bucket_id = 'headcount-photos' and app_role() in ('admin', 'lead', 'team')
+      and exists (select 1 from churches c where encode(convert_to(c.name, 'UTF8'), 'hex') = split_part(objects.name, '/', 1) and app_can_see(c.name)));
+  drop policy if exists "app: see headcount photos" on storage.objects;
+  create policy "app: see headcount photos" on storage.objects for select to authenticated
+    using (bucket_id = 'headcount-photos' and (app_role() = 'admin' or (app_role() = 'lead'
+      and exists (select 1 from churches c where encode(convert_to(c.name, 'UTF8'), 'hex') = split_part(objects.name, '/', 1) and app_can_see(c.name)))));
+  drop policy if exists "app: delete headcount photos" on storage.objects;
+  create policy "app: delete headcount photos" on storage.objects for delete to authenticated
+    using (bucket_id = 'headcount-photos' and (app_role() = 'admin' or (app_role() = 'lead'
+      and exists (select 1 from churches c where encode(convert_to(c.name, 'UTF8'), 'hex') = split_part(objects.name, '/', 1) and app_can_see(c.name)))));
+end $$;

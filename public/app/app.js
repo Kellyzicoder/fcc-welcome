@@ -1295,7 +1295,7 @@ function partCounts(p, d) {
   return partsOf(d).map(x => ({...x, n: new Set(S.pticks.filter(t => t.service_date === d && t.part === x.part && day[t.member_id]).map(t => t.member_id)).size}));
 }
 const isSunday = d => new Date(d + "T12:00:00").getDay() === 0;
-// Headcounts tapped off a photo (Check-in → Count from photo). Only the numbers are saved, never the photo: settings key
+// Headcounts tapped off a photo (Check-in → Count from photo). The numbers: settings key
 // 'heads:<date>:<church>' holds {"0": whole day, "1": first service, "2": second…}. Kept apart from ticks, so no total changes.
 const headKey = d => `heads:${d}:${S.church}`;
 const headRead = v => { try { return JSON.parse(v || "{}") || {}; } catch { return {}; } };
@@ -1309,13 +1309,84 @@ async function loadHeads(since) {
   const rows = await api(`settings?select=key,value&key=like.heads:*&key=gte.heads:${since}`).catch(() => null);
   if (rows) S.heads = {...S.heads, ...Object.fromEntries(rows.map(r => [r.key, headRead(r.value)]))};
 }
-// Tap each head on a photo to count a congregation without names. The photo stays on this phone: it's never uploaded.
+// The photos behind the counts, kept for 8 weeks in a private storage bucket (admins and church admins only can see them).
+// One folder per church (its name in hex, safe for any name); each file is <date>_<service>_<when it was saved>.jpg
+const PHOTO_BUCKET = "headcount-photos", PHOTO_DAYS = 56;
+const photoDir = ch => [...new TextEncoder().encode(ch)].map(b => b.toString(16).padStart(2, "0")).join("");
+const canSeePhotos = () => ["admin", "lead"].includes(S.me.role);
+async function storage(path, {method = "GET", body, type, retry = true} = {}) {
+  if (S.session && S.session.expires_at - Date.now() < 60000) await refresh();
+  const r = await fetch(`${S.cfg.url}/storage/v1/${path}`, {method, body,
+    headers: {apikey: S.cfg.key, Authorization: "Bearer " + (S.session?.access_token || S.cfg.key), ...(type ? {"Content-Type": type} : {})}});
+  if (r.status === 401 && retry && await refresh()) return storage(path, {method, body, type, retry: false});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || "The photo storage refused that."); }
+  return r;
+}
+const photoList = async prefix => (await storage(`object/list/${PHOTO_BUCKET}`, {method: "POST", type: "application/json",
+  body: JSON.stringify({prefix, limit: 1000, offset: 0, sortBy: {column: "name", order: "asc"}})})).json();
+const photoDelete = names => storage(`object/${PHOTO_BUCKET}`, {method: "DELETE", type: "application/json", body: JSON.stringify({prefixes: names})});
+const photoOld = name => Date.now() - Number(name.split("_")[2]?.split(".")[0] || Date.now()) > PHOTO_DAYS * 864e5;
+async function photoUpload(file, day, part) {
+  // shrunk before it leaves the phone: heads stay clear, and it takes far less space
+  const img = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(res => c.toBlob(res, "image/jpeg", .75));
+  if (!blob) throw new Error("The photo couldn't be shrunk.");
+  await storage(`object/${PHOTO_BUCKET}/${photoDir(S.church)}/${day}_${part}_${Date.now()}.jpg`, {method: "POST", body: blob, type: "image/jpeg"});
+}
+// Photos older than 8 weeks are deleted when an admin or church admin opens Check-in (once each time the app is opened).
+async function photoTidy() {
+  if (S.photosTidied || S.preview || !canSeePhotos()) return;
+  S.photosTidied = true;
+  try {
+    const dirs = S.me.role === "admin" ? (await photoList("")).filter(x => !x.id).map(x => x.name) : [photoDir(S.church)];
+    for (const dir of dirs) {
+      const old = (await photoList(dir)).filter(x => photoOld(x.name)).map(x => `${dir}/${x.name}`);
+      if (old.length) await photoDelete(old);
+    }
+  } catch {}  // before the setup SQL is run, or offline: tried again next time
+}
+// The saved photos for one day, with Delete under each
+async function photoViewer(day) {
+  document.querySelectorAll(".modal").forEach(m => m.remove());
+  const d = document.createElement("div"); d.className = "modal";
+  d.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Saved photos">
+    <div class="card-head"><h2>Saved photos</h2><span class="gap"></span><button type="button" class="icon-btn" data-x aria-label="Close">${svg("close")}</button></div>
+    <p class="note" style="margin:0 0 12px">${esc(nice(day, true))}. Photos are deleted after 8 weeks.</p><div class="pc-saved"><p class="empty">Loading…</p></div></div>`;
+  document.body.append(d);
+  const urls = [], box = d.querySelector(".pc-saved");
+  const done = () => { d.remove(); urls.forEach(u => URL.revokeObjectURL(u)); document.removeEventListener("keydown", key); };
+  const key = e => { if (e.key === "Escape") done(); };
+  document.addEventListener("keydown", key);
+  d.onclick = e => { if (e.target === d || e.target.closest("[data-x]")) done(); };
+  const dir = photoDir(S.church), none = `<p class="empty">No photos saved for this day.</p>`;
+  try {
+    const files = (await photoList(dir)).filter(x => x.name.startsWith(day + "_") && !photoOld(x.name));
+    box.innerHTML = files.length ? "" : none;
+    for (const f of files) {
+      const part = +f.name.split("_")[1], at = new Date(+f.name.split("_")[2].split(".")[0]);
+      const url = URL.createObjectURL(await (await storage(`object/authenticated/${PHOTO_BUCKET}/${dir}/${f.name}`)).blob()); urls.push(url);
+      if (!d.isConnected) return done();
+      const fig = document.createElement("figure"); fig.className = "pc-shot";
+      fig.innerHTML = `<img src="${url}" alt="The congregation"><figcaption><span>${esc(part ? partName(day, part) : svcName(day))} · saved ${esc(at.toLocaleString("en-NZ", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}))}</span><button type="button" class="pill-btn sm">Delete</button></figcaption>`;
+      const del = fig.querySelector("button");
+      del.onclick = async () => {
+        if (S.preview) return toast(viewOnly());
+        if (!del.dataset.sure) { del.dataset.sure = "1"; del.textContent = "Tap again to delete"; return; }
+        try { await photoDelete([`${dir}/${f.name}`]); fig.remove(); if (!box.children.length) box.innerHTML = none;
+          log("edit", "", "done", `${S.church} · ${day}: deleted a saved photo`); toast("Photo deleted."); } catch (err) { toast("Not deleted: " + err.message); }
+      };
+      box.append(fig);
+    }
+  } catch (err) { box.innerHTML = `<p class="empty">Couldn't load the photos. ${esc(err.message)}</p>`; }
+}
+// Tap each head on a photo to count a congregation without names.
 function photoCount(title, save) {
   document.querySelectorAll(".modal").forEach(m => m.remove());
   const d = document.createElement("div"); d.className = "modal";
   d.innerHTML = `<div class="sheet pc" role="dialog" aria-modal="true" aria-label="Count from photo">
     <div class="card-head"><h2>Count from photo</h2><span class="gap"></span><button type="button" class="icon-btn" data-x aria-label="Close">${svg("close")}</button></div>
-    <p class="note" style="margin:0 0 12px">${esc(title)}. The photo stays on this phone and isn't saved. Only the number is.</p>
+    <p class="note" style="margin:0 0 12px">${esc(title)}. The photo is saved with the count for 8 weeks. Only admins and church admins can see it.</p>
     <label class="bk-drop pc-pick"><input type="file" accept="image/*"><span class="bk-drop-btn">${svg("upload")}<span>Take or choose a photo</span></span></label>
     <div class="pc-work" hidden>
       <div class="pc-tools"><b class="pc-n" aria-live="polite">0</b><span class="muted">counted</span><span class="gap" style="flex:1"></span>
@@ -1326,9 +1397,9 @@ function photoCount(title, save) {
     <div class="modal-foot"><button type="button" class="pill-btn" data-x>Cancel</button><button type="button" class="pill-btn primary" data-save disabled>Save count</button></div></div>`;
   document.body.append(d);
   const $ = q => d.querySelector(q), img = $("img"), stage = $(".pc-stage"), view = $(".pc-view"), marks = [];
-  let url = "", zoom = 1, sure = false;
-  const done = () => { if (url) URL.revokeObjectURL(url); d.remove(); document.removeEventListener("keydown", key); };
-  // closing would lose the dots (the photo isn't kept), so it takes a second tap once there are any
+  let url = "", file = null, zoom = 1, sure = false;
+  const done = () => { d.remove(); if (url) URL.revokeObjectURL(url); document.removeEventListener("keydown", key); };
+  // closing would lose the dots (nothing is saved until Save), so it takes a second tap once there are any
   const close = () => { if (marks.length && !sure && d.isConnected) { sure = true; toast(`Tap close again to lose these ${marks.length}.`); return; } done(); };
   const key = e => { if (!d.isConnected) return done(); if (e.key === "Escape") close(); };
   document.addEventListener("keydown", key);
@@ -1337,7 +1408,7 @@ function photoCount(title, save) {
   $("input").onchange = e => {
     const f = e.target.files[0]; if (!f) return;
     if (url) URL.revokeObjectURL(url);
-    url = URL.createObjectURL(f);
+    url = URL.createObjectURL(f); file = f;
     img.onload = () => { $(".pc-pick").hidden = true; $(".pc-work").hidden = false; show(); };
     img.onerror = () => toast("That file didn't open as a photo. Try another one.");
     img.src = url;
@@ -1359,7 +1430,7 @@ function photoCount(title, save) {
   d.onclick = e => { if (e.target.closest("[data-x]")) close(); };  // a tap outside doesn't close it: too easy to lose a count
   $("[data-save]").onclick = async e => {
     e.target.disabled = true;
-    try { await save(marks.length); done(); } catch (err) { toast(err.message); e.target.disabled = false; }
+    try { await save(marks.length, file); done(); } catch (err) { toast(err.message); e.target.disabled = false; }
   };
   show();
 }
@@ -2592,7 +2663,7 @@ function checkin(el) {
           <div id="ci-parts"></div></div></details>
       <span class="gap"></span>
       <div class="ci-sum" aria-live="polite"><b id="n-in">0</b><span class="ci-of"> of <span id="n-all">0</span></span> here<span class="ci-more"> · <span id="n-ad">0</span> adults · <span id="n-kid">0</span> kids · <b id="n-not">0</b> not yet</span></div></div>
-    ${pastor ? "" : `<div class="pc-line"><button type="button" class="pill-btn sm" id="ci-photo">Count from photo</button><span id="ci-heads" aria-live="polite"></span></div>`}
+    ${pastor ? "" : `<div class="pc-line"><button type="button" class="pill-btn sm" id="ci-photo">Count from photo</button>${canSeePhotos() ? `<button type="button" class="pill-btn sm" id="ci-photos">Saved photos</button>` : ""}<span id="ci-heads" aria-live="polite"></span></div>`}
     <label class="find-bar ci-find">${svg("search")}<input id="q" type="search" placeholder="Find a name, phone or team" value="${esc(S.q)}" aria-label="Find a name, phone or team" autocomplete="off"></label>
     <div id="ci-only"></div>
     <div class="rpills ci-teams" id="ci-teams" aria-label="Teams" hidden></div>
@@ -2808,10 +2879,14 @@ function checkin(el) {
     if (lock) return toast("This service is locked. Unlock it to make changes.");
     if (!(await dayOk())) return;
     const day = S.date, part = curPart();  // the service being counted, even if the page moves on while counting
-    photoCount(`${part ? partName(day, part) : svcName(day)}, ${nice(day, true)}`, async n => {
-      await saveHeads(day, part, n); toast(`Saved: ${n} counted from the photo.`); if (S.view === "checkin") draw();
+    photoCount(`${part ? partName(day, part) : svcName(day)}, ${nice(day, true)}`, async (n, file) => {
+      await saveHeads(day, part, n); if (S.view === "checkin") draw();
+      try { await photoUpload(file, day, part); toast(`Saved: ${n} counted, with the photo.`); }
+      catch (err) { toast(`Saved the count (${n}), but not the photo: ${err.message}`); }
     });
   });
+  el.querySelector("#ci-photos")?.addEventListener("click", () => photoViewer(S.date));
+  photoTidy();
   const pull = async () => {
     const n = curPart(), day0 = S.date;
     if (!pastor) api(`settings?select=value&key=eq.${encodeURIComponent(headKey(day0))}`).then(rows => {
