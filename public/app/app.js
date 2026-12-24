@@ -3377,7 +3377,8 @@ function oldRegister() {
     dates = [...new Set(rows.flatMap(x => x.came))].sort(); draw();
   };
   const opts = people.map(m => `<option value="${esc(m.id)}">${esc(m.full_name)}</option>`).join("");
-  const draw = () => {
+  const draw = (focus = -1) => {
+    const top = $("or-list").querySelector(".or-scroll")?.scrollTop || 0;  // remember where the list was scrolled to, so picking a name doesn't jump back to the top
     const use = rows.filter(x => x.pick && x.came.length), n = use.reduce((a, x) => a + x.came.length, 0), check = rows.filter(x => !x.sure && x.came.length).length;
     const notFound = rows.filter(x => !x.pick && !x.likely?.length && x.came.length);
     $("or-list").innerHTML = rows.length ? `${notFound.length ? `<div class="or-sum"><button type="button" class="pill-btn sm" id="or-new">${svg("plus")}<span>Add ${notFound.length} as new</span></button></div>` : ""}
@@ -3385,8 +3386,10 @@ function oldRegister() {
       ${rows.map((x, i) => `<tr class="${x.sure || !x.came.length ? "" : "or-check"}"><td>${esc(x.name)}${!x.sure && x.came.length ? ` <span class="badge">Check</span>` : ""}</td>
         <td><select class="in sm" data-or="${i}" aria-label="Who ${esc(x.name)} is"><option value="">${x.sure ? "Leave out" : "Choose who this is…"}</option><option value="+new">+ Add as a new person (${esc(newName(x.name))})</option>
           ${x.likely?.length && !x.sure ? `<optgroup label="Likely">${x.likely.map(m => `<option value="${esc(m.id)}">${esc(m.full_name)}</option>`).join("")}</optgroup><optgroup label="Everyone">${opts}</optgroup>` : opts}</select></td><td class="muted">${x.came.length}</td></tr>`).join("")}</tbody></table></div>` : "";
+    const box = $("or-list").querySelector(".or-scroll"); if (box) box.scrollTop = top;
     $("or-list").querySelectorAll("[data-or]").forEach(s => { s.value = rows[+s.dataset.or].pick;
-      s.onchange = () => { const x = rows[+s.dataset.or]; x.pick = s.value; x.sure = !!s.value; draw(); }; });
+      s.onchange = () => { const x = rows[+s.dataset.or]; x.pick = s.value; x.sure = !!s.value; draw(+s.dataset.or); }; });
+    if (focus >= 0) $("or-list").querySelector(`[data-or="${focus}"]`)?.focus({preventScroll: true});  // keep the dropdown you just used in focus
     $("or-list").querySelector("#or-new")?.addEventListener("click", () => { notFound.forEach(x => { x.pick = "+new"; x.sure = true; }); draw(); });
     $("or-go").disabled = !n; $("or-go").textContent = n ? `Add ${n} check-ins` : "Add the check-ins";
   };
